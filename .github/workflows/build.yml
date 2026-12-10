@@ -81,16 +81,19 @@ jobs:
         run: mvn -B -f adapters/java/pom.xml package
 
       # The SDK `adapters/dotnet/global.json` pins, exactly, and the 6.0 runtime the sample targets.
-      # The suite publishes the instrumenter native and builds the sample itself; the adapter is the
-      # publisher's step, as `adapters/dotnet/README.md` lists it.
+      # The adapter and the instrumenter are the publisher's steps, as `adapters/dotnet/README.md`
+      # lists them, and both come before the suite: the conformance tests read the instrumenter
+      # before the engine tests' own fixture would publish it.
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
           dotnet-version: |
             6.0.x
             10.0.402
 
-      - name: build the .NET adapter
-        run: dotnet build adapters/dotnet/adapter
+      - name: build the .NET adapter and publish its instrumenter
+        run: |
+          dotnet build adapters/dotnet/adapter
+          dotnet publish adapters/dotnet/instrumenter -r linux-x64 -c Release -o adapters/dotnet/build/instrumenter/linux-x64
 
       - name: install what the suite needs
         # From the extra pyproject declares, never a version typed here — a version in this file
