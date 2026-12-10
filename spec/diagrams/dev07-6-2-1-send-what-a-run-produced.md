@@ -1,6 +1,6 @@
 # dev07-6-2-1 · send what a run produced
 
-**Last updated** 2026-10-26 v7
+**Last updated** 2026-12-10 v8
 
 What a developer does to get what their run produced somewhere they chose — a history to a holder
 their team runs, a record to a service they chose. The holder this reaches is
@@ -61,6 +61,8 @@ configuration names one.
     sending on
   * dev07-6-2-1-1-ur3 - every field of a destination can be given in the environment, so a run can name a
     destination without writing a file
+  * dev07-6-2-1-1-ur4 - enrolling with plumbspec's own service asks for the adopter's address and
+    nothing else; where that service is, the tool knows
 
 #### System Requirements
   * dev07-6-2-1-1-sr1 - a destination carries where to send, the credential to send with, and which store
@@ -72,6 +74,8 @@ configuration names one.
   * dev07-6-2-1-1-sr4 - an address written in a project's configuration is never read and never
     silently ignored: the run names it and carries on, and a destination is named in the
     environment of the run
+  * dev07-6-2-1-1-sr5 - the service's address is known to the command that enrols and to nothing
+    else; a run sends there only once an enrolment or the environment names it
 
 #### Non-Functional Requirements
   * dev07-6-2-1-1-nfr1 - a credential in a file in a working tree is collectable by an artifact upload or a

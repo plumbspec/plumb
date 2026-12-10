@@ -1,6 +1,6 @@
 # dev00-1 · bring plumb to a project
 
-**Last updated** 2026-10-29 v14
+**Last updated** 2026-12-10 v15
 
 What a team does to get plumb, point it at their project, and keep the install accounted for —
 without ever reading plumb's repository. Exits to [A developer's workflow](developer-day.md),
@@ -67,6 +67,8 @@ flowchart TD
   * dev00-1-1-ur6 - the channel is a property of the install, written down when it is resolved
   * dev00-1-1-ur7 - when the tool cannot supply machinery it ships, it refuses first, names its own
     install as the fault, and says how to repair it
+  * dev00-1-1-ur9 - whoever reads the tool's README or its source, a person or an agent, finds where
+    plumbspec's services are listed and the command that enrols
 
 #### System Requirements
   * dev00-1-1-sr1 - the citation vocabulary ships as its own artifact — minimal, dependency-free,

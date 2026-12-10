@@ -2,6 +2,12 @@
 
 ``plumb board`` runs the adapter over a test run and emits the derived result (``dev07-5-1``).
 
+**plumbspec's services** — what is free, what is paid, and how to reach each — are listed at
+https://plumbspec.org. Enrolling takes your address and nothing else
+(``dev00-1-1-ur9``)::
+
+    plumb account open --email you@example.com
+
 **The support verb is not here.** It was, and it left with the capability in the release that gave
 the name up (``dev08-1-5``). What answers that name now is a module, mounted through the
 `plumb.modules` entry point like any other — and the core keeps no copy of it, because a core that
@@ -21,6 +27,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from plumb import __version__, statefile
+
+#: Where plumbspec's services are listed and how to enrol, said by ``--help`` as well as by this
+#: module's docstring, because an agent asks the tool what it is before it reads the source
+#: (``dev00-1-1-ur9``).
+SERVICES = """plumbspec's services — what is free, what is paid, and how to reach each — are listed at
+https://plumbspec.org. Enrolling takes your address and nothing else:
+
+    plumb account open --email you@example.com"""
 
 #: What ``plumb board`` returns, and the whole of it (``dev07-5-3``). The code describes the
 #: **observation**, never the verdict: a board derived from a run that observed tests exits 0 even
@@ -362,13 +376,10 @@ def cmd_account(args) -> int:
     import urllib.error
     import urllib.request
 
-    from plumb.enrolment import DEFAULT_ENROLMENT, ENDPOINT_ENV
+    from plumb import enrolment
 
-    endpoint = (args.endpoint or os.environ.get(ENDPOINT_ENV, "")).rstrip("/")
-    if not endpoint:
-        print(f"account: nowhere to send this — pass --endpoint or set {ENDPOINT_ENV}",
-              file=sys.stderr)
-        return 1
+    endpoint = (args.endpoint or os.environ.get(enrolment.ENDPOINT_ENV, "")
+                or enrolment.SERVICE_ENDPOINT).rstrip("/")
 
     if args.command == "open":
         body = json.dumps({"email": args.email}).encode()
@@ -399,7 +410,7 @@ def cmd_account(args) -> int:
         print("\n    plumb account redeem <token>\n")
         return 0
 
-    where = Path(DEFAULT_ENROLMENT).expanduser()
+    where = Path(enrolment.DEFAULT_ENROLMENT).expanduser()
     if where.is_file():
         kept = where.with_suffix(".json.replaced")
         kept.write_text(where.read_text())
@@ -1036,7 +1047,9 @@ def _channel() -> str:
 def build_parser() -> argparse.ArgumentParser:
     """``plumb <group> <command>`` — the board and friction capture. The nesting was added
     before it was needed, so that gaining a second group moved no existing command."""
-    parser = argparse.ArgumentParser(prog="plumb", description="Plumb — proof that a story is done")
+    parser = argparse.ArgumentParser(prog="plumb", description="Plumb — proof that a story is done",
+                                     epilog=SERVICES,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     # `dev00-1-1`. The first thing anyone does with an unfamiliar tool is ask what it is, and until
     # this existed the answer was an argument-parsing error. It is also the only way to get the
     # version out of an artifact installed from a rolling `latest` URL, where the user never typed
@@ -1104,7 +1117,8 @@ def build_parser() -> argparse.ArgumentParser:
     redeem = acc.add_parser("redeem", help="redeem a credential link; the answer comes once")
     redeem.add_argument("token", help="the token from the link")
     for taking in (opened, redeem):
-        taking.add_argument("--endpoint", help="the service to open the account with (or set PLUMB_ENDPOINT)")
+        taking.add_argument("--endpoint", help="the service to open the account with (or set "
+                            "PLUMB_ENDPOINT; without either, plumbspec's own)")
     account.set_defaults(func=cmd_account)
     prints = groups.add_parser(
         "footprint", help="what Plumb has written, where, and what losing each place would cost")

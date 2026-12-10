@@ -29,6 +29,11 @@ CREDENTIAL_ENV = "PLUMB_CREDENTIAL"
 #: given here, so "which service is this CI pushing to?" is answerable from the repository.
 ENDPOINT_ENV = "PLUMB_ENDPOINT"
 
+#: plumbspec's own service, where `plumb account` enrols when nothing else is named
+#: (`dev07-6-2-1-1-ur4`). Only that command reads it: a run sends here once redeeming has written it
+#: into an enrolment, never because the tool knows it (`dev07-6-2-1-1-sr5`).
+SERVICE_ENDPOINT = "https://support.plumbspec.org"
+
 DEFAULT_ENROLMENT = Path(
     os.environ.get("PLUMB_ENROLMENT")
     or Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "plumb" / "enrolment.json"
