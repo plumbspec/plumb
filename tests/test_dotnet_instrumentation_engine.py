@@ -98,6 +98,14 @@ def _expected() -> dict:
     return EXPECTED
 
 
+def _ran(done: subprocess.CompletedProcess) -> None:
+    """A `dotnet test` that reports no totals ran no tests, and what it said on stderr is the only
+    account of why. Without this a testhost that never started reads as every fact missing."""
+    assert re.search(r"Total:\s+\d+", done.stdout), (
+        f"dotnet test ran no tests (exit {done.returncode}):\n{done.stdout[-1500:]}\n"
+        f"stderr:\n{done.stderr[-3000:]}")
+
+
 def _run(config: Path, work: Path, *extra: str, project: Path = SAMPLE
          ) -> tuple[subprocess.CompletedProcess, list[str], dict[str, str]]:
     """A suite under the engine, with plumb's instrumenter configured into it and plumb's collector
@@ -138,6 +146,7 @@ def _run(config: Path, work: Path, *extra: str, project: Path = SAMPLE
         ["dotnet", "test", "--no-build", "--settings", str(settings),
          "--results-directory", str(work / "results"), *extra],
         cwd=project, capture_output=True, text=True, timeout=600, env=_environment())
+    _ran(done)
     report = work / "report.txt"
     facts = {}
     for line in (report.read_text().splitlines() if report.is_file() else []):
@@ -157,6 +166,7 @@ def test_the_engine_loads_plumbs_instrumenter_into_the_testhost(instrumenter, tm
     done, said, _ = _run(instrumenter, tmp_path)
     plain = subprocess.run(["dotnet", "test", "--no-build"], cwd=SAMPLE, capture_output=True,
                            text=True, timeout=600, env=_environment())
+    _ran(plain)
     def summary(out: str):
         counts = re.search(r"Failed:\s+\d+, Passed:\s+\d+, Skipped:\s+\d+, Total:\s+\d+", out)
         return counts.group(0) if counts else None
@@ -189,6 +199,7 @@ def test_plumbs_instrumenter_and_microsofts_coverage_both_run(instrumenter, tmp_
     _assert_parity(facts, "with coverage")
     plain = subprocess.run(["dotnet", "test", "--no-build"], cwd=SAMPLE, capture_output=True,
                            text=True, timeout=600, env=_environment())
+    _ran(plain)
     counts = re.compile(r"Failed:\s+\d+, Passed:\s+\d+, Skipped:\s+\d+, Total:\s+\d+")
     assert counts.search(done.stdout).group(0) == counts.search(plain.stdout).group(0), (
         f"with coverage, the woven suite reports {counts.search(done.stdout).group(0)!r} where it "
@@ -232,6 +243,7 @@ def test_the_whole_weave_as_the_runtime_compiles_gives_every_test_its_fact(
     _assert_parity(facts, runtime)
     plain = subprocess.run(["dotnet", "test", "--no-build"], cwd=project, capture_output=True,
                            text=True, timeout=600, env=_environment())
+    _ran(plain)
     counts = re.compile(r"Failed:\s+\d+, Passed:\s+\d+, Skipped:\s+\d+, Total:\s+\d+")
     assert counts.search(done.stdout) and counts.search(done.stdout).group(0) == \
         counts.search(plain.stdout).group(0), "woven, the suite must report what it reports unwoven"
