@@ -32,11 +32,25 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    # A hung step otherwise burns six hours of runner time before anything notices. Ten minutes is
-    # roughly four times the observed run, which leaves room for a cold cache and none for a hang.
-    timeout-minutes: 10
+    # A hung step otherwise burns six hours of runner time before anything notices. Twenty minutes,
+    # because the suite now publishes the .NET instrumenter native on a cold runner, and that has
+    # not been measured there yet; tighten it once a run has been.
+    timeout-minutes: 20
+    # plumb's spec is gated by goldspec and reads goldspec's spec as its sibling
+    # (`spec/goldspec.toml`: `../../goldspec/spec`), so the two are checked out side by side, as a
+    # developer has them, and every `run` step works from plumb's.
+    defaults:
+      run:
+        working-directory: plumb
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: plumb
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: plumbspec/goldspec
+          path: goldspec
 
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -56,7 +70,7 @@ jobs:
         with:
           path: ~/.m2/repository
           # Keyed on the poms, because the poms are where the versions live.
-          key: m2-${{ hashFiles('adapters/java/**/pom.xml') }}
+          key: m2-${{ hashFiles('plumb/adapters/java/**/pom.xml') }}
 
       - name: build the adapter, the vocabulary and the sample
         # Before anything reads a jar: the adapter rides inside the artifact, so building that
@@ -66,10 +80,23 @@ jobs:
         # reads the outputs out of the tree.
         run: mvn -B -f adapters/java/pom.xml package
 
+      # The SDK `adapters/dotnet/global.json` pins, exactly, and the 6.0 runtime the sample targets.
+      # The suite publishes the instrumenter native and builds the sample itself; the adapter is the
+      # publisher's step, as `adapters/dotnet/README.md` lists it.
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: |
+            6.0.x
+            10.0.402
+
+      - name: build the .NET adapter
+        run: dotnet build adapters/dotnet/adapter
+
       - name: install what the suite needs
         # From the extra pyproject declares, never a version typed here — a version in this file
-        # would be a second home for it, free to disagree with the one the project states.
-        run: python3 -m pip install --disable-pip-version-check -e ".[dev]"
+        # would be a second home for it, free to disagree with the one the project states. goldspec
+        # from its checkout, because `spec/` imports it and it is not on a package index.
+        run: python3 -m pip install --disable-pip-version-check -e ../goldspec -e ".[dev]"
 
       - name: run the suite
         run: python3 -m pytest -q
