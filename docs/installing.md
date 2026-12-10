@@ -185,6 +185,10 @@ Every one of these is an environment variable read by the installer:
 | `PLUMB_BASE_URL` | `https://plumbspec.org` | where to fetch from, for a mirror |
 | `PLUMB_KEYSERVER` | `hkps://keys.openpgp.org` | where to fetch the signing key |
 
+`PLUMB_BASE_URL` is read by the tool too: the .NET adapter is published beside each release and
+fetched from there the first time a .NET project is run, checked the way the installer checks the
+tool ([configuration](configuration.md#dotnet)).
+
 ---
 
 ## Removing it
