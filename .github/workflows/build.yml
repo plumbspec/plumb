@@ -1,16 +1,12 @@
 name: verify
 
 # The suite, on a machine that did not grow a developer's environment. It builds the adapter jars
-# the JVM tests need, installs what `pyproject` declares, and runs the tests — nothing here signs,
-# stamps or publishes anything.
+# the JVM tests need, installs what `pyproject` declares, runs the tests, and sends the run's board
+# to the hosted series. Nothing here signs or stamps anything.
 #
-# **Asked for, never automatic.** It is a step in a cut, so it runs when somebody is cutting. A
-# build that fires on every push spends real minutes telling you what the local suite already told
-# you, and the habit it trains is scrolling past a red mark that has nothing to do with the work in
-# hand. The cost of that is not the minutes, it is that the one run which matters stops being read.
-#
-# The consequence, stated so it is a choice rather than a surprise: between cuts, every green result
-# this project reports is still one machine's word.
+# **On every push to master, and by hand for a cut.** Plumb traces itself (`dev07-6-1`), and the
+# hosted series is what plumbspec's live results page and its roadmap read: how fast a story goes
+# from stated to proven is measured from every change that lands, not only from each release.
 #
 # **Every action is pinned to a commit, not a tag.** `@v7` is mutable — whoever owns the action can
 # repoint it at any commit at any time, and nothing here would notice. That is the loosest link in a
@@ -21,6 +17,8 @@ name: verify
 # characters, and dependabot updates both together.
 
 on:
+  push:
+    branches: [master]
   workflow_dispatch:
 
 permissions:
@@ -76,20 +74,15 @@ jobs:
       - name: run the suite
         run: python3 -m pytest -q
 
-      # Plumb traces itself (`dev07-6-1`), and until now it did so once: the whole series held a single
-      # run, because pushing it was a thing somebody had to remember. A series answers *when did
-      # this last change*, *when did we last look* and *which subjects move most*, and all three
-      # need repeated samples — so the sampling belongs on the one thing that runs every time.
+      # Every run is sent, because a series answers *when did this last change*, *when did we last
+      # look* and *which subjects move most*, and all three need repeated samples.
       #
       # It cannot turn this build red. `plumb board` does not relay the runner's exit code, which
       # is why the suite above is still the gate, and an unreachable holder is reported rather than
-      # raised (`dev07-6-2`). With no passphrase set it says the series stayed local and carries on.
+      # raised (`dev07-6-2`). Until the PLUMB_CREDENTIAL secret is set, the run says the series
+      # stayed local and carries on.
       - name: board, and hand the series to its holder
         env:
-          # The bearer credential, not a passphrase. An account's passphrase is generated once and
-          # written nowhere, so an account whose passphrase was not captured can never sign again —
-          # and `account.json` goes on looking complete, because every field in it is public or
-          # derivable. A credential is operator-issued and re-issuable, which is the property that
-          # matters for a runner nobody warmed up.
-          PLUMB_CREDENTIAL: ${{ secrets.PLUMB_CREDENTIAL }}
+          PLUMB_SERIES_ENDPOINT: https://support.plumbspec.org
+          PLUMB_SERIES_CREDENTIAL: ${{ secrets.PLUMB_CREDENTIAL }}
         run: python3 -m plumb.cli board --series build/plumb/series.jsonl --push
