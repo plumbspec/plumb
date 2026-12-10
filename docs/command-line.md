@@ -659,7 +659,9 @@ collected by an artifact upload, a cache action or a debug step that archives th
 variable cannot. The file is the right primitive where secrets genuinely arrive as files —
 Kubernetes mounts, Vault templating.
 
-`plumb account` reads `PLUMB_ENDPOINT` when `--endpoint` is not given. `plumb series pull` finds its
+`plumb account` sends to `--endpoint`, then `PLUMB_ENDPOINT`, then plumbspec's own service at
+`https://support.plumbspec.org`; a run sends there only once `plumb account redeem` has written it
+into the enrolment file. `plumb series pull` finds its
 holder exactly as push does, so a history is read back from where it was sent. `plumb.toml` never
 names an address: an `endpoint` key there is not read — the command names it and the variable to set
 instead, and carries on.
@@ -838,10 +840,10 @@ kept beside it as `enrolment.json.replaced`. The link is spent by the answer.
 | Option | What it does |
 |---|---|
 | `--email ADDR` | `open` only, required — the address the account is named by |
-| `--endpoint URL` | the service to send to. Without it, `PLUMB_ENDPOINT` |
+| `--endpoint URL` | the service to send to. Without it, `PLUMB_ENDPOINT`; without that, `https://support.plumbspec.org` |
 
-Exits `0` on success, `1` when neither `--endpoint` nor `PLUMB_ENDPOINT` names a service, and `2`
-when the service refuses, with its answer printed, or cannot be reached.
+Exits `0` on success, and `2` when the service refuses, with its answer printed, or cannot be
+reached.
 
 ### Running a holder
 

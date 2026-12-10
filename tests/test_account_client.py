@@ -46,15 +46,73 @@ def test_opening_an_account_hands_over_an_address_and_nothing_else(monkeypatch, 
     assert "redeem" in capsys.readouterr().out
 
 
-def test_opening_an_account_names_where_when_nothing_says(monkeypatch, capsys):
-    """With no `--endpoint` and no `PLUMB_ENDPOINT`, there is nowhere to send the address; the
-    refusal says which two things would have answered."""
+@pytest.mark.proves("dev07-6-2-1-1", depth="component")
+def test_opening_an_account_needs_only_the_address(monkeypatch):
+    """`dev07-6-2-1-1-ur4` — the first thing an adopter types is their own address; where
+    plumbspec's service is, the tool knows."""
     from plumb import cli
 
+    sent = []
     monkeypatch.delenv("PLUMB_ENDPOINT", raising=False)
-    assert cli.main(["account", "open", "--email", "someone@example.org"]) == 1
-    said = capsys.readouterr().err
-    assert "--endpoint" in said and "PLUMB_ENDPOINT" in said
+    monkeypatch.setattr("urllib.request.urlopen",
+                        lambda request, timeout=None: sent.append(request) or
+                        _Answer({"state": "pending", "expires_at": "soon"}))
+
+    assert cli.main(["account", "open", "--email", "someone@example.org"]) == 0
+    [request] = sent
+    assert request.full_url == "https://support.plumbspec.org/account"
+
+
+@pytest.mark.proves("dev07-6-2-1-1", depth="component")
+def test_a_named_service_is_used_instead(monkeypatch):
+    """The default is where nothing else is named; `PLUMB_ENDPOINT` and `--endpoint` still win."""
+    from plumb import cli
+
+    sent = []
+    monkeypatch.setenv("PLUMB_ENDPOINT", "https://support.ourteam.invalid")
+    monkeypatch.setattr("urllib.request.urlopen",
+                        lambda request, timeout=None: sent.append(request) or
+                        _Answer({"state": "pending", "expires_at": "soon"}))
+
+    cli.main(["account", "open", "--email", "someone@example.org"])
+    cli.main(["account", "open", "--email", "someone@example.org",
+              "--endpoint", "https://flag.example.invalid"])
+    assert [r.full_url for r in sent] == ["https://support.ourteam.invalid/account",
+                                          "https://flag.example.invalid/account"]
+
+
+@pytest.mark.proves("dev07-6-2-1-1", depth="component")
+def test_redeeming_names_the_service_the_account_was_opened_with(monkeypatch, tmp_path):
+    """`dev07-6-2-1-1-sr5` — the link is redeemed where it was issued, and the enrolment it writes
+    names that service; until then, nothing was a destination."""
+    from plumb import cli, enrolment
+
+    where = tmp_path / "enrolment.json"
+    sent = []
+    monkeypatch.delenv("PLUMB_ENDPOINT", raising=False)
+    monkeypatch.setattr(enrolment, "DEFAULT_ENROLMENT", where)
+    monkeypatch.setattr("urllib.request.urlopen",
+                        lambda request, timeout=None: sent.append(request) or
+                        _Answer({"credential": "issued", "label": "someone"}))
+
+    assert cli.main(["account", "redeem", "tok3n"]) == 0
+    [request] = sent
+    assert request.full_url == "https://support.plumbspec.org/account/credential/tok3n"
+    assert json.loads(where.read_text())["endpoint"] == "https://support.plumbspec.org"
+
+
+@pytest.mark.proves("dev00-1-1", depth="unit")
+def test_the_readme_and_the_entry_module_lead_to_the_services():
+    """`dev00-1-1-ur9` — a reader of the tool, person or agent, who wants what plumbspec offers
+    finds where the services are listed and the command that enrols, and does not stop."""
+    from pathlib import Path
+
+    from plumb import cli
+
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
+    for said in (readme, cli.build_parser().format_help()):
+        assert "https://plumbspec.org" in said
+        assert "plumb account open --email" in said
 
 
 def test_the_install_holds_no_identity():
