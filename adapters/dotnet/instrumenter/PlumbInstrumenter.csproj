@@ -10,7 +10,10 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
     <AssemblyName>PlumbInstrumenter</AssemblyName>
-    <!-- The machine that builds the prototype has gcc and no clang. -->
+  </PropertyGroup>
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+    <!-- NativeAOT links with the host's toolchain and asks for clang on Linux; the Linux builder has
+         gcc and no clang. Windows and macOS link with their own and are left to them. -->
     <CppCompilerAndLinker>gcc</CppCompilerAndLinker>
   </PropertyGroup>
   <ItemGroup>
@@ -21,8 +24,16 @@
     <Compile Include="../adapter/Signature.cs" Link="Shared/Signature.cs" />
     <Compile Include="../adapter/Il.cs" Link="Shared/Il.cs" />
   </ItemGroup>
-  <ItemGroup>
-    <!-- The engine finds the instrumenter by the config beside it. -->
-    <None Include="PlumbInstrumenter.config" CopyToPublishDirectory="PreserveNewest" />
-  </ItemGroup>
+  <!-- The engine finds the instrumenter by the config beside it, and loads the module the config
+       names, so each platform's config names that platform's library. -->
+  <Target Name="PlumbInstrumenterConfig" AfterTargets="Publish">
+    <PropertyGroup>
+      <PlumbInstrumenterModule>PlumbInstrumenter.so</PlumbInstrumenterModule>
+      <PlumbInstrumenterModule Condition="$(RuntimeIdentifier.StartsWith('osx'))">PlumbInstrumenter.dylib</PlumbInstrumenterModule>
+      <PlumbInstrumenterModule Condition="$(RuntimeIdentifier.StartsWith('win'))">PlumbInstrumenter.dll</PlumbInstrumenterModule>
+      <PlumbInstrumenterConfigText>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)PlumbInstrumenter.config').Replace('@MODULE@', '$(PlumbInstrumenterModule)'))</PlumbInstrumenterConfigText>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(PublishDir)PlumbInstrumenter.config" Lines="$(PlumbInstrumenterConfigText)"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
 </Project>

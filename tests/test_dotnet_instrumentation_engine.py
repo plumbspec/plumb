@@ -240,3 +240,29 @@ def test_the_whole_weave_as_the_runtime_compiles_gives_every_test_its_fact(
     major = ".NET 6." if runtime == "net6.0" else ".NET 10."
     assert len(runtimes) == 1 and runtimes.pop().startswith(major), (
         f"{runtime}: the suite ran on another runtime than the one it targets")
+
+
+@pytest.mark.skipif(shutil.which("dotnet") is None, reason="needs the .NET SDK")
+@pytest.mark.parametrize("rid,library", [("linux-x64", "PlumbInstrumenter.so"),
+                                         ("linux-musl-x64", "PlumbInstrumenter.so"),
+                                         ("osx-x64", "PlumbInstrumenter.dylib"),
+                                         ("win-x64", "PlumbInstrumenter.dll")])
+def test_the_published_config_names_the_library_its_platform_builds(tmp_path, rid, library):
+    """The engine loads the instrumenter by the module its config names, so a config naming a Linux
+    library beside a Windows one loads nothing. Only the step that writes the config runs — nothing
+    is compiled, and a platform's config can be checked from any other."""
+    out = tmp_path / "publish"
+    subprocess.run(
+        ["dotnet", "msbuild", str(INSTRUMENTER / "PlumbInstrumenter.csproj"), "-nologo", "-v:q",
+         "-t:PlumbInstrumenterConfig", f"-p:RuntimeIdentifier={rid}", f"-p:PublishDir={out}/"],
+        check=True, env=_environment(), capture_output=True)
+    written = (out / "PlumbInstrumenter.config").read_text()
+    assert re.findall(r"<Module>(.*?)</Module>", written) == [library]
+    assert "{6C1E2B0A-6F5D-4E4B-9C1D-5B1A7E3F2A10}" in written, "the rest of the config is the template's"
+
+
+def test_every_builder_uses_one_sdk():
+    """Every platform's instrumenter is published by its own builder, and the adapter is one release:
+    the SDK is pinned exactly, never rolled forward to whatever a builder happens to have."""
+    pinned = json.loads((REPO / "adapters" / "dotnet" / "global.json").read_text())["sdk"]
+    assert pinned == {"version": "10.0.402", "rollForward": "disable"}
