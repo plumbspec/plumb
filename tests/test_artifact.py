@@ -249,67 +249,212 @@ def test_the_bundled_vocabulary_is_the_one_published_to_maven_central():
         "the adapter must add the vocabulary's source directory, not a named file, or these drift"
 
 
-def _artifact_carrying(path: Path, members: dict) -> Path:
-    """A stand-in for the shipped artifact: a zip holding the members the tool looks for. Files,
-    not a build — what is under test is how the tool finds and unpacks what the artifact carries."""
-    import zipfile
+RELEASE_KEY = "208BC1279656FEEA7C2F9A1D830604D51CA7D4FB"
 
-    with zipfile.ZipFile(path, "w") as bundle:
-        for name, data in members.items():
-            bundle.writestr(name, data)
-    return path
-
-
-DOTNET_MEMBERS = {
-    "plumb/adapters/dotnet/PlumbSpec.Adapter.dll": b"MZ adapter",
-    "plumb/adapters/dotnet/PlumbSpec.Adapter.runtimeconfig.json": b'{"runtimeOptions": {}}',
-    "plumb/adapters/dotnet/instrumenter/linux-x64/PlumbInstrumenter.so": b"\x7fELF instrumenter",
-    "plumb/adapters/dotnet/instrumenter/linux-x64/PlumbInstrumenter.config": b"<config/>",
+DOTNET_ZIP = {
+    "PlumbSpec.Adapter.dll": b"MZ adapter",
+    "PlumbSpec.Adapter.runtimeconfig.json": b'{"runtimeOptions": {}}',
+    "instrumenter/linux-x64/PlumbInstrumenter.so": b"\x7fELF instrumenter",
+    "instrumenter/linux-x64/PlumbInstrumenter.config": b"<config/>",
 }
 
 
-@pytest.mark.proves("dev00-1-1", depth="unit")
-def test_the_dotnet_adapter_is_unpacked_from_the_artifact_with_what_it_runs_beside(tmp_path, monkeypatch):
-    """`dev00-1-1-sr4`: the .NET adapter ships built, inside the artifact, and is unpacked on first
-    use to a cache keyed by version — each file beside the one it is read with: the collector beside
-    its runtime config, the instrumenter beside the config the engine finds it by."""
-    from plumb.launch import _bundled_collector, _bundled_instrumenter
+def _release(tmp_path, monkeypatch, members=DOTNET_ZIP, *, rid="linux-x64", sums=None, signed=False):
+    """A stand-in release beside the installer, as plumb-ops publishes one: the zip for a platform
+    and the SHA256SUMS that names it, served from a directory. Files, not a build — what is under
+    test is how the tool fetches, checks and unpacks what the release publishes."""
+    import hashlib
+    import zipfile
 
+    import plumb
+
+    monkeypatch.setattr(plumb, "__version__", "9.9.9")
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    artifact = _artifact_carrying(tmp_path / "plumb.pyz", DOTNET_MEMBERS)
+    monkeypatch.setenv("PLUMB_BASE_URL", (tmp_path / "site").as_uri())
+    release = tmp_path / "site" / "9.9.9"
+    release.mkdir(parents=True)
+    name = f"plumb-dotnet-{rid}.zip"
+    with zipfile.ZipFile(release / name, "w") as bundle:
+        for member, data in members.items():
+            bundle.writestr(member, data)
+    digest = hashlib.sha256((release / name).read_bytes()).hexdigest()
+    (release / "SHA256SUMS").write_text(
+        sums if sums is not None else f"{'0' * 64}  plumb.pyz\n{digest}  {name}\n")
+    if signed:
+        (release / "SHA256SUMS.asc").write_text("-----BEGIN PGP SIGNATURE-----\n")
+    return release
 
-    collector = Path(_bundled_collector(artifact))
-    assert collector.read_bytes() == b"MZ adapter"
-    assert (collector.parent / "PlumbSpec.Adapter.runtimeconfig.json").is_file()
-    instrumenter = _bundled_instrumenter("linux-x64", artifact)
-    assert instrumenter is not None and instrumenter.read_bytes() == b"\x7fELF instrumenter"
-    assert (instrumenter.parent / "PlumbInstrumenter.config").read_bytes() == b"<config/>", (
-        "the engine finds the instrumenter by the path its config names relative to itself")
+
+def _gpg(tmp_path, monkeypatch, *, has_key=True, valid=True):
+    """A gpg on the path that answers as a real one does about the release key: the primary
+    fingerprint last on VALIDSIG, the signing subkey first."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    gpg = bin_dir / "gpg"
+    gpg.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        f'  *--list-keys*) exit {0 if has_key else 2} ;;\n'
+        f'  *--verify*) {"echo \"[GNUPG:] VALIDSIG 1111111111111111111111111111111111111111 2026-10-01 0 4 0 22 8 00 " + RELEASE_KEY + "\"" if valid else "echo \"[GNUPG:] BADSIG 830604D51CA7D4FB\""}; exit {0 if valid else 1} ;;\n'
+        "esac\n")
+    gpg.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir))
+
+
+def _no_gpg(tmp_path, monkeypatch):
+    (tmp_path / "empty").mkdir()
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+
+
+def _cached(tmp_path):
+    return tmp_path / "cache" / "plumb" / "9.9.9" / "dotnet"
 
 
 @pytest.mark.proves("dev00-1-1", depth="unit")
-def test_a_cached_file_cut_short_is_unpacked_again(tmp_path, monkeypatch):
-    """An interrupted unpack leaves a file that is still a file; trusting it would hand the runtime
-    a broken adapter, which reads as a broken project rather than a broken install."""
-    from plumb.launch import _bundled_instrumenter
+def test_the_dotnet_adapter_is_fetched_for_its_platform_checked_and_unpacked(tmp_path, monkeypatch):
+    """`dev00-1-1-sr5`: the .NET adapter is published beside the artifact, one zip per platform, and
+    the first run that declares it fetches the running platform's, checks it against the release's
+    SHA256SUMS and unpacks it to a cache keyed by version — the collector beside its runtime config,
+    the instrumenter beside the config the engine finds it by. Which verification ran is said
+    (`dev00-1-1-ur3`)."""
+    from plumb.launch import _fetched_dotnet
 
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    artifact = _artifact_carrying(tmp_path / "plumb.pyz", DOTNET_MEMBERS)
-    instrumenter = _bundled_instrumenter("linux-x64", artifact)
-    instrumenter.write_bytes(b"\x7fEL")
-    assert _bundled_instrumenter("linux-x64", artifact).read_bytes() == b"\x7fELF instrumenter"
+    _release(tmp_path, monkeypatch)
+    _no_gpg(tmp_path, monkeypatch)
+    said = []
+    folder = _fetched_dotnet("linux-x64", said.append)
+    assert folder == _cached(tmp_path)
+    assert (folder / "PlumbSpec.Adapter.dll").read_bytes() == b"MZ adapter"
+    assert (folder / "PlumbSpec.Adapter.runtimeconfig.json").is_file()
+    assert (folder / "instrumenter" / "linux-x64" / "PlumbInstrumenter.so").read_bytes() == b"\x7fELF instrumenter"
+    assert (folder / "instrumenter" / "linux-x64" / "PlumbInstrumenter.config").read_bytes() == b"<config/>"
+    told = "\n".join(said)
+    assert "plumb-dotnet-linux-x64.zip" in told and "checksum ok" in told
+    assert "gpg is not installed, so the signature was not checked" in told, (
+        "silence about not checking is worse (dev00-1-1-nfr1)")
 
 
 @pytest.mark.proves("dev00-1-1", depth="unit")
-def test_an_artifact_without_a_platforms_instrumenter_carries_none_for_it(tmp_path, monkeypatch):
-    """Half a pair unpacked is as broken as none, so a platform the artifact lacks a file for gets
-    nothing — and the launcher names its own install as the fault (`dev00-1-1-ur7`)."""
-    from plumb.launch import _bundled_instrumenter
+def test_once_unpacked_the_adapter_is_read_from_the_cache_without_the_host(tmp_path, monkeypatch):
+    from plumb.launch import _fetched_dotnet
 
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    lacking = {k: v for k, v in DOTNET_MEMBERS.items() if not k.endswith(".config")}
-    artifact = _artifact_carrying(tmp_path / "plumb.pyz", lacking)
-    assert _bundled_instrumenter("linux-x64", artifact) is None
-    assert _bundled_instrumenter("osx-x64", artifact) is None, "a platform it carries nothing for"
-    assert not list((tmp_path / "cache").rglob("PlumbInstrumenter.so")), (
-        "nothing is unpacked unless everything it is read with is there")
+    release = _release(tmp_path, monkeypatch)
+    _no_gpg(tmp_path, monkeypatch)
+    _fetched_dotnet("linux-x64", lambda line: None)
+    for published in release.iterdir():
+        published.unlink()
+    said = []
+    assert _fetched_dotnet("linux-x64", said.append) == _cached(tmp_path)
+    assert said == [], "nothing was fetched, so nothing is said"
+
+
+@pytest.mark.proves("dev00-1-1", depth="unit")
+def test_a_cache_missing_a_file_is_fetched_again(tmp_path, monkeypatch):
+    """Half a pair is as broken as none: the runtime loads the collector beside its runtime config,
+    and the engine loads the instrumenter by the path its config names relative to itself."""
+    from plumb.launch import _fetched_dotnet
+
+    _release(tmp_path, monkeypatch)
+    _no_gpg(tmp_path, monkeypatch)
+    folder = _fetched_dotnet("linux-x64", lambda line: None)
+    (folder / "instrumenter" / "linux-x64" / "PlumbInstrumenter.config").unlink()
+    _fetched_dotnet("linux-x64", lambda line: None)
+    assert (folder / "instrumenter" / "linux-x64" / "PlumbInstrumenter.config").read_bytes() == b"<config/>"
+
+
+@pytest.mark.proves("dev00-1-1", depth="unit")
+def test_a_zip_that_does_not_match_its_checksum_is_refused_and_nothing_unpacked(tmp_path, monkeypatch):
+    from plumb.launch import LaunchFailed, _fetched_dotnet
+
+    _release(tmp_path, monkeypatch, sums=f"{'a' * 64}  plumb-dotnet-linux-x64.zip\n")
+    _no_gpg(tmp_path, monkeypatch)
+    with pytest.raises(LaunchFailed, match="checksum"):
+        _fetched_dotnet("linux-x64", lambda line: None)
+    assert not list((tmp_path / "cache").rglob("*.dll")), "nothing unverified lands in the cache"
+
+
+@pytest.mark.proves("dev00-1-1", depth="unit")
+def test_a_platform_the_release_publishes_no_adapter_for_is_not_built_yet(tmp_path, monkeypatch):
+    """`dev00-1-1-sr6`: refused by name as not built yet, with the platforms that are."""
+    from plumb.launch import LaunchFailed, _fetched_dotnet
+
+    _release(tmp_path, monkeypatch)
+    _no_gpg(tmp_path, monkeypatch)
+    with pytest.raises(LaunchFailed, match=r"not built for osx-x64 yet.*linux-x64"):
+        _fetched_dotnet("osx-x64", lambda line: None)
+    assert not (tmp_path / "cache").exists()
+
+
+@pytest.mark.proves("dev00-1-1", depth="unit")
+def test_a_zip_lacking_a_file_it_is_read_with_is_refused_and_nothing_unpacked(tmp_path, monkeypatch):
+    from plumb.launch import LaunchFailed, _fetched_dotnet
+
+    lacking = {k: v for k, v in DOTNET_ZIP.items() if not k.endswith(".config")}
+    _release(tmp_path, monkeypatch, lacking)
+    _no_gpg(tmp_path, monkeypatch)
+    with pytest.raises(LaunchFailed, match="PlumbInstrumenter.config"):
+        _fetched_dotnet("linux-x64", lambda line: None)
+    assert not list((tmp_path / "cache").rglob("PlumbInstrumenter.so"))
+
+
+@pytest.mark.proves("dev00-1-1", depth="unit")
+def test_an_unreachable_release_names_the_install_and_how_to_repair_it(tmp_path, monkeypatch):
+    """`dev00-1-1-ur7`: the URL it could not reach, and where an unpacked copy would be read from —
+    a repair the adopter can perform themselves (`dev00-1-1-nfr2`)."""
+    from plumb.launch import LaunchFailed, _fetched_dotnet
+
+    _release(tmp_path, monkeypatch)
+    _no_gpg(tmp_path, monkeypatch)
+    monkeypatch.setenv("PLUMB_BASE_URL", (tmp_path / "nowhere").as_uri())
+    with pytest.raises(LaunchFailed) as refused:
+        _fetched_dotnet("linux-x64", lambda line: None)
+    assert "nowhere/9.9.9/SHA256SUMS" in str(refused.value)
+    assert str(_cached(tmp_path)) in str(refused.value)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in gpg is a shell script")
+@pytest.mark.proves("dev00-1-1", depth="unit")
+def test_the_signature_is_checked_against_the_release_key_when_gpg_can(tmp_path, monkeypatch):
+    """`dev00-1-1-nfr1`: the signature runs when it can — matched against the primary key, the last
+    field of VALIDSIG, because the signing subkey is meant to rotate."""
+    from plumb.launch import _fetched_dotnet
+
+    _release(tmp_path, monkeypatch, signed=True)
+    _gpg(tmp_path, monkeypatch)
+    said = []
+    _fetched_dotnet("linux-x64", said.append)
+    assert f"signature ok ({RELEASE_KEY})" in "\n".join(said)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in gpg is a shell script")
+@pytest.mark.proves("dev00-1-1", depth="unit")
+def test_a_signature_that_does_not_verify_is_refused_and_nothing_unpacked(tmp_path, monkeypatch):
+    from plumb.launch import LaunchFailed, _fetched_dotnet
+
+    _release(tmp_path, monkeypatch, signed=True)
+    _gpg(tmp_path, monkeypatch, valid=False)
+    with pytest.raises(LaunchFailed, match="did NOT verify"):
+        _fetched_dotnet("linux-x64", lambda line: None)
+    assert not (tmp_path / "cache").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in gpg is a shell script")
+@pytest.mark.proves("dev00-1-1", depth="unit")
+def test_a_signed_release_and_no_copy_of_its_key_is_a_keyring_problem_said_as_that(tmp_path, monkeypatch):
+    """As the installer says it: the release is signed and this machine cannot check it, which is
+    not the same as a release that failed to verify."""
+    from plumb.launch import LaunchFailed, _fetched_dotnet
+
+    _release(tmp_path, monkeypatch, signed=True)
+    _gpg(tmp_path, monkeypatch, has_key=False)
+    with pytest.raises(LaunchFailed, match=f"(?s)no copy of {RELEASE_KEY}.*gpg --recv-keys {RELEASE_KEY}"):
+        _fetched_dotnet("linux-x64", lambda line: None)
+
+
+@pytest.mark.proves("dev00-1-1", depth="unit")
+def test_the_tool_pins_the_key_the_install_docs_publish():
+    from plumb.launch import RELEASE_KEY as pinned
+
+    published = (Path(__file__).parents[1] / "docs" / "installing.md").read_text()
+    assert pinned == RELEASE_KEY
+    assert " ".join([pinned[i:i + 4] for i in range(0, 20, 4)]) in published

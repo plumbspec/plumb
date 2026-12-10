@@ -131,16 +131,20 @@ read from what it reported: if it met no production assembly, every fact read fr
 Reads (`inert`), setup code run before a test's own window opens (`dev07-1-3-u08`), progress
 (`dev07-1-5`), mutation and plumb coverage.
 
-## In the artifact
+## Beside the artifact
 
-The artifact carries the adapter built (`dev00-1-1-sr4`), and the tool unpacks it on first use to
-`~/.cache/plumb/<version>/dotnet/`, checking each file against the size the artifact records:
+Each release publishes the adapter built (`dev00-1-1-sr4`), beside the installer, one zip per
+platform — `https://plumb.plumbspec.org/<version>/plumb-dotnet-<rid>.zip`, named in that version's
+`SHA256SUMS`:
 
-    plumb/adapters/dotnet/PlumbSpec.Adapter.dll
-    plumb/adapters/dotnet/PlumbSpec.Adapter.runtimeconfig.json
-    plumb/adapters/dotnet/instrumenter/<rid>/PlumbInstrumenter.so|.dylib|.dll
-    plumb/adapters/dotnet/instrumenter/<rid>/PlumbInstrumenter.config
+    PlumbSpec.Adapter.dll
+    PlumbSpec.Adapter.runtimeconfig.json
+    instrumenter/<rid>/PlumbInstrumenter.so|.dylib|.dll
+    instrumenter/<rid>/PlumbInstrumenter.config
 
-One instrumenter per platform the engine is shipped for: `linux-x64`, `linux-musl-x64`, `osx-x64`,
-`win-x64`, `win-x86`, `win-arm64`. A platform the artifact carries no instrumenter for is refused
-by naming the install as the fault (`dev00-1-1-ur7`).
+The first run that declares `adapter = "dotnet"` fetches the running platform's, checks its sha256
+against `SHA256SUMS` and the signature over those when `gpg` holds the release key, says which it
+checked, and unpacks it whole into `~/.cache/plumb/<version>/dotnet/` (`dev00-1-1-sr5`). Each file
+arrives by a rename, so the cache holds only what was verified. A platform the release publishes no
+zip for is refused as not built yet, naming those it is built for (`sr6`); an unreachable release is
+refused naming the URL and where an unpacked copy would be read from (`ur7`).

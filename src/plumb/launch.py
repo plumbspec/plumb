@@ -1193,20 +1193,10 @@ def _dotnet(config: Config, *, report: Callable[[str], None] | None,
     for stale in ("report.txt", "instrumenter.log", "plan.tsv"):
         (work / stale).unlink(missing_ok=True)
 
-    collector = _bundled_collector()
-    if not collector:
-        # The tool's own install is the fault, so it is named as that (`dev00-1-1-ur7`).
-        raise LaunchFailed(
-            "the .NET adapter's collector is not in this installation, which was built "
-            "without it. In a checkout, build it with `dotnet build adapters/dotnet/adapter`")
     where = _engine_platform()
-    instrumenter = _bundled_instrumenter(where.rid)
-    if not instrumenter:
-        raise LaunchFailed(
-            f"the .NET adapter's instrumenter for {where.rid} is not in this installation, which "
-            "was built without it. In a checkout, publish it with `dotnet publish "
-            f"adapters/dotnet/instrumenter -r {where.rid} -c Release -o "
-            f"adapters/dotnet/build/instrumenter/{where.rid}`")
+    # Said whatever the caller listens to: which verification ran is never silent, and a session
+    # that hears nothing else still hears this (`dev00-1-1-nfr1`).
+    collector, instrumenter = _dotnet_adapter(where.rid, lambda line: print(line, file=sys.stderr))
     engine = _engine(built, where)
 
     run_file = runfile.write(config, work / RUN_FILE)
@@ -1538,57 +1528,13 @@ def _archive() -> Path | None:
     return next((parent for parent in Path(__file__).resolve().parents if parent.is_file()), None)
 
 
-def _unpacked(archive: Path, folder: str, names: tuple[str, ...]) -> Path | None:
-    """Files that shipped together inside the artifact, unpacked together to a cache keyed by
-    version — or nothing, if the artifact does not carry every one of them.
-
-    Together because they are read together: the runtime loads the collector beside its runtime
-    config, and the engine loads the instrumenter by the path its config names relative to itself,
-    so half a pair unpacked is as broken as none. A cached file is trusted only at the size the
-    artifact records for it, because a file left short by an interrupted run is still a file, and
-    the runtime given one reports a broken project rather than a broken install.
-    """
-    import zipfile
-
-    from plumb import __version__
-
-    cached = (Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "plumb" / __version__
-              / folder.removeprefix("plumb/adapters/"))
-    with zipfile.ZipFile(archive) as bundle:
-        members = {info.filename: info for info in bundle.infolist()}
-        wanted = [members.get(f"{folder}/{name}") for name in names]
-        if not all(wanted):
-            return None
-        for info, name in zip(wanted, names):
-            target = cached / name
-            if target.is_file() and target.stat().st_size == info.file_size:
-                continue
-            cached.mkdir(parents=True, exist_ok=True)
-            # Written whole, then moved into place, as the jars are: an interrupted extraction
-            # leaves a partial file under a name nothing looks for.
-            partial = target.with_name(f"{name}.{os.getpid()}.part")
-            partial.write_bytes(bundle.read(info))
-            partial.replace(target)
-    return cached
-
-
 #: What the .NET adapter's managed half ships as: the collector, probe and planner in one assembly,
 #: and the runtime config `dotnet` needs to run its planner.
 DOTNET_ADAPTER = ("PlumbSpec.Adapter.dll", "PlumbSpec.Adapter.runtimeconfig.json")
 
-
-def _bundled_collector(archive: Path | None = None) -> str:
-    """The .NET collector that shipped with this tool, or nothing.
-
-    A checkout keeps it where `dotnet build` leaves it; the artifact carries it under
-    `plumb/adapters/dotnet/`, and it is unpacked on first use (`dev00-1-1-sr4`).
-    """
-    archive = archive or _archive()
-    if archive is None:
-        candidate = Path(__file__).resolve().parents[2] / "adapters" / "dotnet" / "build" / DOTNET_ADAPTER[0]
-        return str(candidate) if candidate.is_file() else ""
-    folder = _unpacked(archive, "plumb/adapters/dotnet", DOTNET_ADAPTER)
-    return str(folder / DOTNET_ADAPTER[0]) if folder else ""
+#: The primary key releases are signed by — the one `docs/installing.md` publishes and the installer
+#: pins. The primary and not a signing subkey, because subkeys are meant to rotate.
+RELEASE_KEY = "208BC1279656FEEA7C2F9A1D830604D51CA7D4FB"
 
 
 def _instrumenter_files(rid: str) -> tuple[str, str]:
@@ -1597,14 +1543,136 @@ def _instrumenter_files(rid: str) -> tuple[str, str]:
     return f"PlumbInstrumenter{library}", "PlumbInstrumenter.config"
 
 
-def _bundled_instrumenter(rid: str, archive: Path | None = None) -> Path | None:
-    """The instrumenter for this platform that shipped with this tool, with its config beside it,
-    or nothing. A checkout keeps it where `dotnet publish` leaves it; the artifact carries one per
-    platform under `plumb/adapters/dotnet/instrumenter/<rid>/`, unpacked on first use."""
+def _dotnet_adapter(rid: str, say: Callable[[str], None]) -> tuple[str, Path]:
+    """The .NET collector and this platform's instrumenter, each beside what it is read with.
+
+    A checkout keeps them where `dotnet build` and `dotnet publish` leave them. An install fetches
+    them on first use: the release publishes them beside the artifact, one zip per platform
+    (`dev00-1-1-sr5`).
+    """
     library, config = _instrumenter_files(rid)
-    archive = archive or _archive()
-    if archive is None:
-        folder = Path(__file__).resolve().parents[2] / "adapters" / "dotnet" / "build" / "instrumenter" / rid
-        return folder / library if (folder / library).is_file() and (folder / config).is_file() else None
-    folder = _unpacked(archive, f"plumb/adapters/dotnet/instrumenter/{rid}", (library, config))
-    return folder / library if folder else None
+    if _archive() is not None:
+        folder = _fetched_dotnet(rid, say)
+        return str(folder / DOTNET_ADAPTER[0]), folder / "instrumenter" / rid / library
+    build = Path(__file__).resolve().parents[2] / "adapters" / "dotnet" / "build"
+    # The tool's own install is the fault, so it is named as that (`dev00-1-1-ur7`).
+    if not (build / DOTNET_ADAPTER[0]).is_file():
+        raise LaunchFailed(
+            "the .NET adapter's collector is not built in this checkout. "
+            "Build it with `dotnet build adapters/dotnet/adapter`")
+    instrumenter = build / "instrumenter" / rid
+    if not ((instrumenter / library).is_file() and (instrumenter / config).is_file()):
+        raise LaunchFailed(
+            f"the .NET adapter's instrumenter for {rid} is not built in this checkout. Publish it "
+            f"with `dotnet publish adapters/dotnet/instrumenter -r {rid} -c Release -o "
+            f"adapters/dotnet/build/instrumenter/{rid}`")
+    return str(build / DOTNET_ADAPTER[0]), instrumenter / library
+
+
+def _fetched_dotnet(rid: str, say: Callable[[str], None]) -> Path:
+    """This platform's .NET adapter, unpacked to a cache keyed by version — fetched from beside the
+    artifact the first time, and verified as the installer verifies the artifact (`dev00-1-1-sr5`).
+
+    Keyed by version, as the jars are, because an upgrade that keeps running the previous adapter
+    gives a wrong answer rather than a stale one. Every file arrives whole by a rename, so a file in
+    the cache is a file that was verified; one missing is fetched again, because half a pair is as
+    broken as none — the runtime loads the collector beside its runtime config, and the engine
+    loads the instrumenter by the path its config names relative to itself.
+    """
+    import hashlib
+    import io
+    import zipfile
+
+    from plumb import __version__
+
+    library, config = _instrumenter_files(rid)
+    members = (*DOTNET_ADAPTER, f"instrumenter/{rid}/{library}", f"instrumenter/{rid}/{config}")
+    cached = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "plumb" / __version__ / "dotnet"
+    if all((cached / member).is_file() for member in members):
+        return cached
+
+    release = f"{os.environ.get('PLUMB_BASE_URL', 'https://plumb.plumbspec.org').rstrip('/')}/{__version__}"
+    name = f"plumb-dotnet-{rid}.zip"
+
+    def fetch(url: str) -> bytes:
+        import urllib.error
+        import urllib.request
+
+        try:
+            with urllib.request.urlopen(url, timeout=60) as answer:
+                return answer.read()
+        except (urllib.error.URLError, OSError, TimeoutError) as unreachable:
+            raise LaunchFailed(
+                f"the .NET adapter is not unpacked for this installation yet, and {url} could not be "
+                f"fetched ({unreachable}). Download {release}/{name}, check it against "
+                f"{release}/SHA256SUMS, and unpack it into {cached}") from None
+
+    sums = fetch(f"{release}/SHA256SUMS")
+    published = {}
+    for line in sums.decode("utf-8", "replace").splitlines():
+        fields = line.split()
+        if len(fields) == 2:
+            published[fields[1].lstrip("*")] = fields[0].lower()
+    if name not in published:
+        built = sorted(n[len("plumb-dotnet-"):-len(".zip")] for n in published
+                       if n.startswith("plumb-dotnet-") and n.endswith(".zip"))
+        raise LaunchFailed(
+            f"plumb {__version__}'s .NET adapter is not built for {rid} yet — it is built for "
+            f"{', '.join(built) or 'no platform'} (`dev00-1-1-sr6`)")
+    try:
+        signed = fetch(f"{release}/SHA256SUMS.asc")
+    except LaunchFailed:
+        signed = b""
+    signature = _signature(sums, signed)
+
+    data = fetch(f"{release}/{name}")
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != published[name]:
+        raise LaunchFailed(
+            f"{name} does not match its checksum in {release}/SHA256SUMS — refused, nothing "
+            f"unpacked\n  expected {published[name]}\n  got      {actual}")
+    with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+        carried = set(bundle.namelist())
+        lacking = [member for member in members if member not in carried]
+        if lacking:
+            raise LaunchFailed(f"{release}/{name} lacks {', '.join(lacking)} — refused, nothing unpacked")
+        # Written whole under names nothing looks for, then moved into place: an interrupted unpack
+        # leaves partial files the next run ignores, never a partial adapter under the trusted name.
+        for member in members:
+            target = cached / member
+            target.parent.mkdir(parents=True, exist_ok=True)
+            partial = target.with_name(f"{target.name}.{os.getpid()}.part")
+            partial.write_bytes(bundle.read(member))
+            partial.replace(target)
+    say(f"plumb: fetched {name} for {__version__} — checksum ok, {signature}")
+    return cached
+
+
+def _signature(sums: bytes, signed: bytes) -> str:
+    """The release's signature over its checksums, checked when it can be and said either way, as
+    the installer says it (`dev00-1-1-nfr1`). A signature that fails is refused; a machine that
+    cannot check one is told why, which is a different thing."""
+    import tempfile
+
+    gpg = shutil.which("gpg")
+    if gpg is None:
+        return "gpg is not installed, so the signature was not checked"
+    if not signed:
+        return "no signature published beside this release"
+    if subprocess.run([gpg, "--batch", "--list-keys", RELEASE_KEY], capture_output=True).returncode != 0:
+        raise LaunchFailed(
+            f"the release IS signed and this machine has no copy of {RELEASE_KEY} to check it "
+            f"against. That is a keyring problem here, not a problem with the release.\n"
+            f"  gpg --recv-keys {RELEASE_KEY}")
+    with tempfile.TemporaryDirectory() as scratch:
+        (Path(scratch) / "SHA256SUMS").write_bytes(sums)
+        (Path(scratch) / "SHA256SUMS.asc").write_bytes(signed)
+        checked = subprocess.run(
+            [gpg, "--batch", "--status-fd", "1", "--verify",
+             str(Path(scratch) / "SHA256SUMS.asc"), str(Path(scratch) / "SHA256SUMS")],
+            capture_output=True, text=True)
+    # The primary key is the last field of VALIDSIG; the first is the signing subkey.
+    if any(line.startswith("[GNUPG:] VALIDSIG ") and line.split()[-1] == RELEASE_KEY
+           for line in checked.stdout.splitlines()):
+        return f"signature ok ({RELEASE_KEY})"
+    raise LaunchFailed(f"the signature did NOT verify against {RELEASE_KEY} — refused, nothing unpacked")

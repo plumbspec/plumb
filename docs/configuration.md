@@ -116,6 +116,13 @@ whose ids are all `ORD-…` — is named rather than read as a real story.
 The .NET adapter observes through the CLR Instrumentation Engine your test SDK already restores, so
 it runs where Microsoft ships that engine: Windows x86, x64 and arm64, Linux x64 and macOS x64.
 
+The adapter itself is published beside each release, one zip per platform. The first .NET run on a
+machine fetches the one for its platform from `https://plumb.plumbspec.org/<version>/`, checks it
+against that release's `SHA256SUMS` — and the signature, when `gpg` holds the release key — says
+which it checked, and keeps it under `~/.cache/plumb/<version>/dotnet/`. A platform the release
+publishes no zip for is refused as not built yet, naming the platforms it is built for. A mirror is
+named by `PLUMB_BASE_URL`, as for the installer.
+
 ## Tables keyed by story id
 
 These four say how to judge a subject — something no run can observe. Each is keyed by the id your

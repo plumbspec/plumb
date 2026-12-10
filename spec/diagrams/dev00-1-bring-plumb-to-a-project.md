@@ -55,7 +55,8 @@ flowchart TD
 #### User Requirements
   * dev00-1-1-ur1 - installing runs from a built artifact, and never requires reading, cloning or
     reaching plumb's source
-  * dev00-1-1-ur2 - one artifact carries every adapter it supports
+  * dev00-1-1-ur2 - one release carries every adapter it supports, inside the artifact or published
+    beside it under the artifact's own checksums and signature
   * dev00-1-1-ur8 - an adopter installs nothing beyond the tool's own runtime and what their
     project already builds with; an adapter for another language asks nothing of them
   * dev00-1-1-ur3 - which verification ran is said; one is skipped only when the adopter asks for that
@@ -75,6 +76,11 @@ flowchart TD
     reader gets
   * dev00-1-1-sr4 - every adapter ships built, so the toolchain that builds it is the publisher's
     and never the adopter's, and only the adapter a project declares is ever loaded
+  * dev00-1-1-sr5 - an adapter published beside the artifact is fetched by the first run that
+    declares it, for the running platform alone, verified as the artifact is, and lands whole or
+    not at all
+  * dev00-1-1-sr6 - a platform the release publishes no adapter for is refused as not built yet,
+    naming the platforms it is built for
 
 #### Non-Functional Requirements
   * dev00-1-1-nfr1 - the checksum runs always and the signature runs when it can; silence about not
