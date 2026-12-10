@@ -291,11 +291,15 @@ def _gpg(tmp_path, monkeypatch, *, has_key=True, valid=True):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     gpg = bin_dir / "gpg"
+    # Built outside the f-string: a backslash inside an f-string expression is legal only from
+    # Python 3.12, and this suite runs on the 3.9 floor and on CI's 3.11.
+    status = (f'"[GNUPG:] VALIDSIG 1111111111111111111111111111111111111111 2026-10-01 0 4 0 22 8 00 '
+              f'{RELEASE_KEY}"' if valid else '"[GNUPG:] BADSIG 830604D51CA7D4FB"')
     gpg.write_text(
         "#!/bin/sh\n"
         'case "$*" in\n'
         f'  *--list-keys*) exit {0 if has_key else 2} ;;\n'
-        f'  *--verify*) {"echo \"[GNUPG:] VALIDSIG 1111111111111111111111111111111111111111 2026-10-01 0 4 0 22 8 00 " + RELEASE_KEY + "\"" if valid else "echo \"[GNUPG:] BADSIG 830604D51CA7D4FB\""}; exit {0 if valid else 1} ;;\n'
+        f'  *--verify*) echo {status}; exit {0 if valid else 1} ;;\n'
         "esac\n")
     gpg.chmod(0o755)
     monkeypatch.setenv("PATH", str(bin_dir))
