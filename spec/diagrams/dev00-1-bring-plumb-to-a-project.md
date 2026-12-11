@@ -1,6 +1,6 @@
 # dev00-1 · bring plumb to a project
 
-**Last updated** 2026-12-11 v16
+**Last updated** 2026-12-11 v17
 
 What a team does to get plumb, point it at their project, and keep the install accounted for —
 without ever reading plumb's repository. Exits to [A developer's workflow](developer-day.md),
@@ -14,6 +14,8 @@ flowchart TD
     INST[<b>dev00-1-1</b> · install the tool from a channel]:::process
     DECL[<b>dev00-1-2</b> · declare the project to it]:::process
     NEXT[<b>dev00-1-3</b> · take the named next step]:::process
+    AGENTQ{is an agent doing<br/>the work?}:::question
+    AGENT[<b>dev00-1-6</b> · connect an agent to it]:::process
 
     OUT([<b>END</b> · the project declared, and the next<br/>command named — the developer's workflow begins]):::good
 
@@ -24,7 +26,10 @@ flowchart TD
     DONE([<b>END</b> · upgraded on its own stream, moved whole,<br/>or gone — with what was left named]):::good
     GREW([<b>END</b> · the one CLI grew a verb, and the<br/>footprint says what the module writes]):::good
 
-    IN --> INST --> DECL --> NEXT --> OUT
+    IN --> INST --> DECL --> AGENTQ
+    AGENTQ -->|yes| AGENT --> NEXT
+    AGENTQ -->|no| NEXT
+    NEXT --> OUT
     LATER --> WHICHQ
     WHICHQ -->|account| MAINT --> DONE
     WHICHQ -->|extend| MODADD --> GREW
@@ -265,6 +270,56 @@ flowchart TD
 
 ---
 
+### dev00-1-6 · connect an agent to it
+
+> **As a developer whose code is written by an agent, on a model I run myself or one I reach, I
+> want the agent to have the tool's verbs as tools, so that it proves its work with the run and
+> the verdicts I would get myself.**
+
+#### Information
+
+| Information | IO | Description | Required | Provenance |
+|---|---|---|---|---|
+| dev00-1-6-inf1 | In | `install` | yes | dev00-1-1 |
+| dev00-1-6-inf2 | In | `config` | yes | dev00-1-2 |
+| dev00-1-6-inf3 | Out | `agent_connection` | yes | authored |
+
+#### User Requirements
+  * dev00-1-6-ur1 - the agent reaches the tool through the Model Context Protocol, the open standard
+    agent clients speak, so no client and no model vendor is preferred or named, and a model run
+    locally is served as well as one reached over a network
+  * dev00-1-6-ur2 - the agent's tools are the tool's own verbs: running the board is running the
+    suite, as it is for a developer, and it answers what the command line answers
+  * dev00-1-6-ur3 - what a tool hands back fits a small model's context: the board's summary first,
+    and one story's evidence, one test or one finding when it is asked for
+  * dev00-1-6-ur4 - connecting an agent installs nothing beyond the tool, and sends nothing anywhere
+    the command line would not, as dev07-6-2-1-2 asks
+
+#### System Requirements
+  * dev00-1-6-sr1 - the tool serves its verbs over the protocol's stdio transport, from a process the
+    client starts, and opens no port
+  * dev00-1-6-sr2 - the server is written on the language's standard library, so it runs on the
+    tool's floor runtime and inside the artifact, as dev00-1-1-ur08 asks
+  * dev00-1-6-sr3 - every result is built from what the command line prints from, so a verdict is
+    derived once and an agent and a developer can never be told different things
+  * dev00-1-6-sr4 - a tool that writes says what it writes in its description, as the footprint
+    does (dev00-1-4)
+  * dev00-1-6-sr5 - a call that cannot run is answered as a result naming why and the repair, as
+    dev00-1-1-ur07 asks, never as a protocol error a model cannot read
+
+#### Non-Functional Requirements
+  * dev00-1-6-nfr1 - a tool costs what its command costs; the board takes as long as the suite does,
+    and no second run is made to serve the agent
+
+#### Unknowns
+  * dev00-1-6-u1 - which tools a small local model calls reliably, and how many it can hold at once,
+    is unmeasured; the set is to be settled against a small tool-calling model under a local
+    client, not on a large hosted one
+  * dev00-1-6-u2 - whether a client's limit on how long a tool may run fits a long suite differs
+    per client and is unchecked
+
+---
+
 ## Glossary
 
 | Term | Meaning |
@@ -274,6 +329,7 @@ flowchart TD
 | Project's declaration | The project's declaration file — the one file adoption writes: the adapter, and where production code lives. |
 | Detection | What the init run found already present, so a second run finishes rather than destroys. |
 | Footprint | Everything the tool wrote on a machine, each entry with its disposition — module entries included. |
+| Agent connection | The tool's verbs, served as Model Context Protocol tools to whatever agent client the developer runs, so an agent proves its work the way a developer does. |
 | Annotation artifact | The kilobyte the project compiles against — the citation vocabulary, and nothing to depend on. |
 
 ---
