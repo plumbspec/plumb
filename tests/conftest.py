@@ -46,6 +46,23 @@ def _config_in_the_tmp_dir(monkeypatch, tmp_path):
     monkeypatch.setattr(enrolment, "DEFAULT_ENROLMENT", config / "plumb" / "enrolment.json")
 
 
+@pytest.fixture(autouse=True)
+def _no_destination_from_the_machine(monkeypatch):
+    """The other half of the developer's credential: the destination named in the environment.
+
+    A destination named for a capability outranks an enrolment file (`dev07-6-2-1-D1`), so a test
+    that points plumb at its own server through a file is overridden by whatever the machine names.
+    CI's board step names the hosted series and its credential for plumb's own push, and the suite
+    it runs inherited both: nine capture tests addressed the hosted series instead of their server,
+    and nothing was sent only because none of them had a subject to send under. Cleared for every
+    test; a test that names a destination itself sets it after this runs.
+    """
+    for name in list(os.environ):
+        if name in ("PLUMB_ENDPOINT", "PLUMB_CREDENTIAL", "PLUMB_SUBJECT") or (
+                name.startswith("PLUMB_") and name.endswith(("_ENDPOINT", "_CREDENTIAL", "_SUBJECT"))):
+            monkeypatch.delenv(name)
+
+
 @pytest.fixture
 def runnable_tmp(tmp_path, request):
     """A temporary directory a test may *execute* from, which ``tmp_path`` is not always.
