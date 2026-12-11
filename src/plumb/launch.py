@@ -1180,7 +1180,7 @@ def _dotnet(config: Config, *, report: Callable[[str], None] | None,
 
     **VSTest, not a framework.** The collector hears every test start and end from VSTest itself, so
     xUnit, NUnit and MSTest are one road, and the test SDK the project already references is all a
-    run needs (`dev00-1-1-ur8`).
+    run needs (`dev00-1-1-ur08`).
     """
     say = report or (lambda line: None)
     built = _dotnet_tests(config)
@@ -1273,7 +1273,7 @@ def _engine_platform() -> "_Platform":
     and musl) and macOS x64, and for nothing else — measured in 17.8 and 17.14.1. A platform it is
     not shipped for cannot be woven at all, and a run there would report a project as untested
     when it was never looked at, so it is refused before anything is launched, as machinery the
-    tool cannot supply is (`dev00-1-1-ur7`).
+    tool cannot supply is (`dev00-1-1-ur07`).
     """
     import platform
 
@@ -1302,7 +1302,7 @@ def _engine_platform() -> "_Platform":
 
 def _engine(built: Path, where: "_Platform") -> Path:
     """The engine the test project restored with its test SDK — never one this tool brings
-    (`dev00-1-1-ur8`). Searched for, because the package moved it between versions."""
+    (`dev00-1-1-ur08`). Searched for, because the package moved it between versions."""
     import json
 
     project = _test_project(built)
@@ -1638,7 +1638,7 @@ def _dotnet_adapter(rid: str, say: Callable[[str], None]) -> tuple[str, Path]:
         folder = _fetched_dotnet(rid, say)
         return str(folder / DOTNET_ADAPTER[0]), folder / "instrumenter" / rid / library
     build = Path(__file__).resolve().parents[2] / "adapters" / "dotnet" / "build"
-    # The tool's own install is the fault, so it is named as that (`dev00-1-1-ur7`).
+    # The tool's own install is the fault, so it is named as that (`dev00-1-1-ur07`).
     if not (build / DOTNET_ADAPTER[0]).is_file():
         raise LaunchFailed(
             "the .NET adapter's collector is not built in this checkout. "

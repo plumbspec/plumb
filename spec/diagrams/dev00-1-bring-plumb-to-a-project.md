@@ -1,6 +1,6 @@
 # dev00-1 · bring plumb to a project
 
-**Last updated** 2026-12-10 v15
+**Last updated** 2026-12-11 v16
 
 What a team does to get plumb, point it at their project, and keep the install accounted for —
 without ever reading plumb's repository. Exits to [A developer's workflow](developer-day.md),
@@ -53,22 +53,25 @@ flowchart TD
 | dev00-1-1-inf5 | Out | `annotation_artifact` | yes | generated |
 
 #### User Requirements
-  * dev00-1-1-ur1 - installing runs from a built artifact, and never requires reading, cloning or
+  * dev00-1-1-ur01 - installing runs from a built artifact, and never requires reading, cloning or
     reaching plumb's source
-  * dev00-1-1-ur2 - one release carries every adapter it supports, inside the artifact or published
+  * dev00-1-1-ur02 - one release carries every adapter it supports, inside the artifact or published
     beside it under the artifact's own checksums and signature
-  * dev00-1-1-ur8 - an adopter installs nothing beyond the tool's own runtime and what their
+  * dev00-1-1-ur08 - an adopter installs nothing beyond the tool's own runtime and what their
     project already builds with; an adapter for another language asks nothing of them
-  * dev00-1-1-ur3 - which verification ran is said; one is skipped only when the adopter asks for that
+  * dev00-1-1-ur03 - which verification ran is said; one is skipped only when the adopter asks for that
     by name, and an emptied key fingerprint is refused by name rather than replaced
-  * dev00-1-1-ur4 - a contradiction — a verified signature and no signature at once — is refused
+  * dev00-1-1-ur04 - a contradiction — a verified signature and no signature at once — is refused
     rather than resolved
-  * dev00-1-1-ur5 - the installed artifact names the version it was built as, out of itself
-  * dev00-1-1-ur6 - the channel is a property of the install, written down when it is resolved
-  * dev00-1-1-ur7 - when the tool cannot supply machinery it ships, it refuses first, names its own
+  * dev00-1-1-ur05 - the installed artifact names the version it was built as, out of itself
+  * dev00-1-1-ur06 - the channel is a property of the install, written down when it is resolved
+  * dev00-1-1-ur07 - when the tool cannot supply machinery it ships, it refuses first, names its own
     install as the fault, and says how to repair it
-  * dev00-1-1-ur9 - whoever reads the tool's README or its source, a person or an agent, finds where
+  * dev00-1-1-ur09 - whoever reads the tool's README or its source, a person or an agent, finds where
     plumbspec's services are listed and the command that enrols
+  * dev00-1-1-ur10 - an adapter not yet recommended reaches only an adopter who asked for
+    candidates, and every board it contributes to says how far along it is and what it does not
+    observe yet
 
 #### System Requirements
   * dev00-1-1-sr1 - the citation vocabulary ships as its own artifact — minimal, dependency-free,
@@ -83,6 +86,13 @@ flowchart TD
     not at all
   * dev00-1-1-sr6 - a platform the release publishes no adapter for is refused as not built yet,
     naming the platforms it is built for
+  * dev00-1-1-sr7 - an adapter not yet recommended is published beside candidate releases alone; a
+    stable install that declares it is refused naming the channel that carries it and what that
+    channel promises, rather than as not built
+  * dev00-1-1-sr8 - each adapter declares its maturity and what it does not observe yet, and the
+    board, read by a person or as JSON, carries both for every run that adapter made
+  * dev00-1-1-sr9 - an adapter is published for a platform only after its suite has passed on that
+    platform, so a platform is never shipped on the evidence of another
 
 #### Non-Functional Requirements
   * dev00-1-1-nfr1 - the checksum runs always and the signature runs when it can; silence about not

@@ -322,7 +322,7 @@ def test_the_dotnet_adapter_is_fetched_for_its_platform_checked_and_unpacked(tmp
     the first run that declares it fetches the running platform's, checks it against the release's
     SHA256SUMS and unpacks it to a cache keyed by version — the collector beside its runtime config,
     the instrumenter beside the config the engine finds it by. Which verification ran is said
-    (`dev00-1-1-ur3`)."""
+    (`dev00-1-1-ur03`)."""
     from plumb.launch import _fetched_dotnet
 
     _release(tmp_path, monkeypatch)
@@ -409,7 +409,7 @@ def test_a_zip_lacking_a_file_it_is_read_with_is_refused_and_nothing_unpacked(tm
 
 @pytest.mark.proves("dev00-1-1", depth="unit")
 def test_an_unreachable_release_names_the_install_and_how_to_repair_it(tmp_path, monkeypatch):
-    """`dev00-1-1-ur7`: the URL it could not reach, and where an unpacked copy would be read from —
+    """`dev00-1-1-ur07`: the URL it could not reach, and where an unpacked copy would be read from —
     a repair the adopter can perform themselves (`dev00-1-1-nfr2`)."""
     from plumb.launch import LaunchFailed, _fetched_dotnet
 

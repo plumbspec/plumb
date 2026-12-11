@@ -169,11 +169,11 @@ flowchart TD
     reaches what it reaches under the build's own runner, so where the run happens is never a
     failure the build does not have
   * dev07-1-3-sr15 - a platform the sharing host is not shipped for is refused by name before the
-    suite is launched, as dev00-1-1-ur7 refuses machinery the tool cannot supply
+    suite is launched, as dev00-1-1-ur07 refuses machinery the tool cannot supply
   * dev07-1-3-sr16 - each module is read as the runtime loaded it, never as it was before the run,
     because another tool may rewrite the build's output in between
   * dev07-1-3-sr17 - a library the sharing host needs and the machine cannot load is supplied by
-    the adapter, to the test run alone, when the adapter carries it, as dev00-1-1-ur8 asks; one it
+    the adapter, to the test run alone, when the adapter carries it, as dev00-1-1-ur08 asks; one it
     does not carry is named before the suite is launched, and the suite runs unobserved, as
     dev07-1-3-nfr2 asks, rather than leaving the host to fail where nothing reports it
 
@@ -199,6 +199,9 @@ flowchart TD
     attributed to no test, and whether that loses a fact a reader needs is unsettled
   * dev07-1-3-u10 - whether the sharing host builds for the platforms its project does not ship it
     for is unchecked
+  * dev07-1-3-u11 - whether the instrumenter, built natively for Windows, loads into the sharing
+    host there unsigned, as it does on Linux, is unchecked; the host checks an instrumenter's
+    signature on Windows alone
 
 
 ---

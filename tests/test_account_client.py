@@ -103,7 +103,7 @@ def test_redeeming_names_the_service_the_account_was_opened_with(monkeypatch, tm
 
 @pytest.mark.proves("dev00-1-1", depth="unit")
 def test_the_readme_and_the_entry_module_lead_to_the_services():
-    """`dev00-1-1-ur9` — a reader of the tool, person or agent, who wants what plumbspec offers
+    """`dev00-1-1-ur09` — a reader of the tool, person or agent, who wants what plumbspec offers
     finds where the services are listed and the command that enrols, and does not stop."""
     from pathlib import Path
 

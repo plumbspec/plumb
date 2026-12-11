@@ -42,7 +42,7 @@ new one, so plumb would otherwise observe code that is no longer yours. The reme
 
 **One collector, every framework.** An in-process data collector rides in the testhost and hears
 each test start and end from VSTest itself, so xUnit, NUnit and MSTest are one road. It needs only
-the `Microsoft.NET.Test.Sdk` your test project already references (`dev00-1-1-ur8`), and it is
+the `Microsoft.NET.Test.Sdk` your test project already references (`dev00-1-1-ur08`), and it is
 compiled against the oldest object model that has the in-process collector, so it binds to whichever
 one your test SDK brings.
 
@@ -161,4 +161,4 @@ against `SHA256SUMS` and the signature over those when `gpg` holds the release k
 checked, and unpacks it whole into `~/.cache/plumb/<version>/dotnet/` (`dev00-1-1-sr5`). Each file
 arrives by a rename, so the cache holds only what was verified. A platform the release publishes no
 zip for is refused as not built yet, naming those it is built for (`sr6`); an unreachable release is
-refused naming the URL and where an unpacked copy would be read from (`ur7`).
+refused naming the URL and where an unpacked copy would be read from (`ur07`).
