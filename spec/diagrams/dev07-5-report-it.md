@@ -1,6 +1,6 @@
 # dev07-5 · report it
 
-**Last updated** 2026-10-26 v5
+**Last updated** 2026-12-11 v6
 
 A sub-flow of [dev07 · run plumb](dev07-run-plumb.md). Entered from the verdicts and the
 citations behind them. Exits with the board, for any tool to consume and a person to read.
@@ -116,6 +116,8 @@ flowchart TD
     source already carries the fact; an empty run advertises nothing
   * dev07-5-2-ur12 - a condition names the subjects it is about, and the evidence names the test
     that raised it, so a reader with fifty stories is never left to find which one
+  * dev07-5-2-ur13 - a condition raised on more than one status reads true on each of them, so a
+    reader of a proven story is never told it is unproven
 
 #### System Requirements
   * dev07-5-2-sr1 - every code a build can emit resolves to its prose; what is guaranteed is that
