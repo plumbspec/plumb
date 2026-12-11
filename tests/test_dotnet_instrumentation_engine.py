@@ -131,6 +131,14 @@ def _run(config: Path, work: Path, *extra: str, project: Path = SAMPLE
         "PLUMB_INSTRUMENTER_LOG": str(log),
         "PLUMB_PLAN": str(work / "plan.tsv"),
     }
+    # What a board's run hands the testhost, by the launcher's own code (`dev07-1-3-sr17`): on a
+    # machine without the engine's libxml2 the runtime skips the engine silently, and every
+    # assertion below would read as the instrumenter's failure rather than the machine's.
+    from plumb import launch
+    told: list[str] = []
+    supplied = launch._engine_libraries(_engine(project), config.parent / "lib", told.append)
+    assert supplied is not None, told
+    variables.update(supplied)
     settings.write_text(
         "<RunSettings><RunConfiguration><EnvironmentVariables>"
         + "".join(f"<{k}>{v}</{k}>" for k, v in variables.items())
