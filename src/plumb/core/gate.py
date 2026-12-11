@@ -234,12 +234,16 @@ RUN_CONDITIONS = {
         code=EVIDENCE_FAILED,
         what="something cites this, ran, and did not pass — a failing test is evidence against, "
              "whatever the other citations show",
-        next_step="read the failure itself; this is the one unproven that is a *result* rather "
-                  "than an absence, and it is the only one that changed",
+        # Raised on any status (`dev07-4-3-ur12`), so each part reads true on each (`dev07-5-2-ur13`).
+        next_step="read the failure itself: it is a result, not an absence. On an unproven story "
+                  "it is why the story is unproven. On a proven story the other citations proved "
+                  "it and this one still says no — fix the code, or narrow the claim this test "
+                  "makes",
         # The distinction is worth a code because the two are indistinguishable on a board and
         # need opposite responses: one is work not started, the other is work that broke.
         example="a story that read proven yesterday and unproven today did not lose its test — "
-                "its test started failing",
+                "its test started failing; a proven story with a strict xfail beside its passing "
+                "tests is one whose own suite says a known gap is still open",
     ),
     NOT_OBSERVED: Condition(
         code=NOT_OBSERVED,

@@ -153,6 +153,22 @@ def test_one_passing_citation_is_enough_even_beside_a_failing_one():
     assert verdict.status == PROVEN
 
 
+@pytest.mark.proves("dev07-5-2", depth="unit")
+def test_a_failure_beside_a_proof_is_told_it_is_proven():
+    """`dev07-5-2-ur13` — `evidence.failed` is raised on a proven story too (`dev07-4-3-ur12`),
+    so its prose says what is true on each status. It once told a proven story it was "the one
+    unproven", and sent its reader looking for a regression that was not there."""
+    from plumb.core.gate import EVIDENCE_FAILED, PROSE
+
+    verdict = derive("s", story(cite(result=FAILED, test="t::a"), cite(test="t::b")))
+    assert verdict.status == PROVEN and EVIDENCE_FAILED in verdict.conditions
+
+    told = PROSE[EVIDENCE_FAILED]
+    assert "On a proven story" in told.next_step and "On an unproven story" in told.next_step
+    assert "the one unproven" not in told.next_step
+    assert "a proven story" in told.example and "proven yesterday" in told.example
+
+
 @pytest.mark.proves("dev07-4-2", depth="component")
 def test_the_gate_is_two_checks_in_series_and_fails_fast():
     """The second check never rescues a failure of the first: a citation that did not pass
