@@ -115,6 +115,9 @@ whose ids are all `ORD-…` — is named rather than read as a real story.
 
 The .NET adapter observes through the CLR Instrumentation Engine your test SDK already restores, so
 it runs where Microsoft ships that engine: Windows x86, x64 and arm64, Linux x64 and macOS x64.
+The engine before Microsoft.CodeCoverage 18.12.0 needs `libxml2.so.2`, which Ubuntu 26.04 does not
+ship; where your machine cannot load it, plumb gives the test run the copy its Linux adapter
+carries, and says so. You install nothing for it.
 
 The adapter itself is published beside each release, one zip per platform. The first .NET run on a
 machine fetches the one for its platform from `https://plumb.plumbspec.org/<version>/`, checks it

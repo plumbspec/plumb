@@ -499,6 +499,79 @@ def test_a_profiler_already_configured_is_never_displaced(monkeypatch, tmp_path)
         "the engine already configured is joined, with plumb's instrumenter added to it")
 
 
+def _engine_needing(monkeypatch, tmp_path, missing):
+    """The profiler variables for an engine that needs libxml2, on a machine that cannot load
+    `missing` — the two things only a machine can say, stood in for, and everything after them
+    real."""
+    sys.path.insert(0, str(REPO / "src"))
+    from plumb import launch
+
+    monkeypatch.setattr(launch, "_needed", lambda engine: ["libc.so.6", "libxml2.so.2"])
+    monkeypatch.setattr(launch, "_loadable", lambda name: name not in missing)
+    monkeypatch.delenv("CORECLR_ENABLE_PROFILING", raising=False)
+    where = launch._Platform("linux-x64", "ubuntu/x64/libInstrumentationEngine.so", "64")
+    instrumenter = tmp_path / "instrumenter" / "linux-x64" / "PlumbInstrumenter.so"
+    instrumenter.parent.mkdir(parents=True)
+    said: list[str] = []
+    return launch, (tmp_path / "engine.so", instrumenter, where, tmp_path / "plan", tmp_path / "log",
+                    said.append), said
+
+
+@pytest.mark.proves("dev07-1-3", depth="unit")
+def test_a_library_the_engine_needs_and_the_machine_lacks_is_supplied_to_the_run(monkeypatch, tmp_path):
+    """`dev07-1-3-sr17`: Microsoft's engine links libxml2.so.2 through Microsoft.CodeCoverage
+    18.11.1, and Ubuntu 26.04 ships only libxml2.so.16 — the runtime skips an engine it cannot load
+    without a word. The adapter carries the library, and gives it to the test run alone, ahead of
+    whatever the run's library path already names, which is kept."""
+    launch, args, said = _engine_needing(monkeypatch, tmp_path, {"libxml2.so.2"})
+    carried = args[1].parent / "lib"
+    carried.mkdir()
+    (carried / "libxml2.so.2").write_bytes(b"\x7fELF")
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/theirs")
+
+    variables = launch._profiler_variables(*args)
+    assert variables["LD_LIBRARY_PATH"] == f"{carried}{os.pathsep}/opt/theirs", variables
+    assert variables["CORECLR_PROFILER"] == launch.ENGINE_CLASS, "the run is still observed"
+    assert any("libxml2.so.2" in line and "carries" in line for line in said), said
+    assert os.environ["LD_LIBRARY_PATH"] == "/opt/theirs", "plumb's own process is left as it was"
+
+
+@pytest.mark.proves("dev07-1-3", depth="unit")
+def test_a_library_the_engine_needs_and_the_adapter_does_not_carry_is_named(monkeypatch, tmp_path):
+    """`dev07-1-3-sr17`: named before the suite is launched, and the suite runs unobserved
+    (`nfr2`) — rather than an engine that never loaded and a board that cannot say why."""
+    launch, args, said = _engine_needing(monkeypatch, tmp_path, {"libxml2.so.2"})
+    assert launch._profiler_variables(*args) == {}, "an engine that cannot load is not configured"
+    told = "\n".join(said)
+    assert "libxml2.so.2" in told and "unobserved" in told, said
+
+
+@pytest.mark.proves("dev07-1-3", depth="unit")
+def test_a_machine_that_can_load_what_the_engine_needs_is_given_nothing_more(monkeypatch, tmp_path):
+    launch, args, said = _engine_needing(monkeypatch, tmp_path, set())
+    (args[1].parent / "lib").mkdir()
+    (args[1].parent / "lib" / "libxml2.so.2").write_bytes(b"\x7fELF")
+    variables = launch._profiler_variables(*args)
+    assert "LD_LIBRARY_PATH" not in variables and variables["CORECLR_PROFILER"] == launch.ENGINE_CLASS
+    assert not any("libxml2" in line for line in said), said
+
+
+@needs_built_sample
+@pytest.mark.proves("dev07-1-3", depth="unit")
+def test_what_the_engine_needs_is_read_from_the_engine_itself(tmp_path):
+    """Read from the engine the project restored, not from a table of versions: a later release
+    that needs something else is read the same way. What is not a library reads as needing
+    nothing, so the check never stands between a run and its suite."""
+    sys.path.insert(0, str(REPO / "src"))
+    from plumb.launch import _engine, _engine_platform, _needed
+
+    root = _built_sample(tmp_path)
+    engine = _engine(root / "sample/Tests/bin/Debug/net6.0/Tests.dll", _engine_platform())
+    assert "libxml2.so.2" in _needed(engine), _needed(engine)
+    (tmp_path / "not-elf").write_text("plain text")
+    assert _needed(tmp_path / "not-elf") == [] and _needed(tmp_path / "absent") == []
+
+
 def test_the_citation_the_collector_reads_is_the_one_the_vocabulary_declares():
     """The collector reads a citation by its type's NAME, never by reference.
 
