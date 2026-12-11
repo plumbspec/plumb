@@ -31,7 +31,11 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Not `ubuntu-latest`, which is 26.04: it ships libxml2 2.15 as libxml2.so.16, and the CLR
+    # Instrumentation Engine in Microsoft.CodeCoverage before 18.12.0 needs libxml2.so.2. The
+    # sample restores 17.8.0 (the .NET 6 floor) and 17.14.1, so on 26.04 the engine cannot load,
+    # the CLR skips it without a word, and every fact reads not-checked. 24.04 still has .so.2.
+    runs-on: ubuntu-24.04
     # A hung step otherwise burns six hours of runner time before anything notices. Twenty minutes,
     # because the suite now publishes the .NET instrumenter native on a cold runner, and that has
     # not been measured there yet; tighten it once a run has been.
