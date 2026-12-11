@@ -1146,6 +1146,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     # Kept as a parser rather than removed, so the command that moved says where it went instead of
     # answering with argparse's "invalid choice" (`dev00-1-1-nfr2`).
+    served = groups.add_parser(
+        "mcp", help="serve the board to an agent over the Model Context Protocol, on stdin and "
+                    "stdout — the command an agent client is configured to start")
+    served.set_defaults(func=cmd_mcp)
+
     moved = groups.add_parser("registry", help="moved: operator-side, on the series holder's command")
     moved.add_argument("rest", nargs="*")
     moved.set_defaults(func=cmd_registry_moved)
@@ -1173,6 +1178,13 @@ def build_parser() -> argparse.ArgumentParser:
     # tool refused that same module. The trust decision is made on this list.
     modules.set_defaults(mounted=found)
     return parser
+
+
+def cmd_mcp(args) -> int:
+    """``dev00-1-6`` — the verbs as tools, to an agent, over the Model Context Protocol."""
+    from plumb import mcp
+
+    return mcp.main(args)
 
 
 def cmd_modules(args) -> int:
