@@ -76,9 +76,9 @@ def instrumenter() -> Path:
     """The instrumenter, published native, with the config that names it beside it."""
     published = subprocess.run(
         ["dotnet", "publish", str(INSTRUMENTER), "-r", "linux-x64", "-c", "Release", "-o", str(BUILT)],
-        capture_output=True, text=True, timeout=900, env=_environment())
+        cwd=INSTRUMENTER, capture_output=True, text=True, timeout=900, env=_environment())
     assert published.returncode == 0, published.stdout[-3000:]
-    built = subprocess.run(["dotnet", "build", str(SAMPLE)], capture_output=True, text=True,
+    built = subprocess.run(["dotnet", "build", str(SAMPLE)], cwd=SAMPLE, capture_output=True, text=True,
                            timeout=600, env=_environment())
     assert built.returncode == 0, built.stdout[-3000:]
     return BUILT / "PlumbInstrumenter.config"
@@ -214,11 +214,12 @@ def net10_sample(tmp_path_factory) -> Path:
     for part in ("sample/App", "sample/Tests", "annotations"):
         shutil.copytree(REPO / "adapters" / "dotnet" / part, root / part,
                         ignore=shutil.ignore_patterns("bin", "obj"))
+    shutil.copy(REPO / "adapters" / "dotnet" / "global.json", root / "global.json")
     project = root / "sample" / "Tests" / "Tests.csproj"
     project.write_text(project.read_text().replace("net6.0", "net10.0")
                        .replace('"17.8.0"', '"17.14.1"').replace('"2.8.2"', '"3.1.4"'))
-    built = subprocess.run(["dotnet", "build", str(project.parent)], capture_output=True, text=True,
-                           timeout=600, env=_environment())
+    built = subprocess.run(["dotnet", "build", str(project.parent)], cwd=root, capture_output=True,
+                           text=True, timeout=600, env=_environment())
     assert built.returncode == 0, built.stdout[-3000:]
     return project.parent
 

@@ -155,7 +155,7 @@ def _dotnet_groundings() -> dict:
     env = {**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"}
     if not env.get("DOTNET_ROOT"):
         env["DOTNET_ROOT"] = str(Path(shutil.which("dotnet")).resolve().parent)
-    built = subprocess.run(["dotnet", "build", str(DOTNET / "sample" / "Tests")],
+    built = subprocess.run(["dotnet", "build", str(DOTNET / "sample" / "Tests")], cwd=DOTNET,
                            capture_output=True, text=True, timeout=600, env=env)
     assert built.returncode == 0, built.stdout[-3000:]
     return _groundings(DOTNET, env)
