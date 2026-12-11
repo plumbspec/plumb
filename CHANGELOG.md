@@ -2,6 +2,55 @@
 
 What each release gives you, and what to change to take it.
 
+## 0.10.0 — the board as an agent's tool (pre-alpha)
+
+**Pre-alpha: try it, and expect it to change.** `plumb mcp` serves the board over the
+[Model Context Protocol](https://modelcontextprotocol.io), the open standard agent clients speak,
+so a coding agent can prove its work the way you would. Point the client at the command `plumb`
+with the argument `mcp`. It speaks over stdin and stdout, opens no port, and ships inside the
+artifact you already installed. [Connecting an agent](docs/connecting-an-agent.md) gives the
+configuration.
+
+- **`board` is the test run.** It runs your suite under observation and returns what `plumb board`
+  prints. It takes as long as your suite, so an agent calls it where it would have run the tests.
+- **`story` runs nothing.** It reads one story from the last board, with its conditions and each
+  citing test.
+
+A call that cannot run, such as a `plumb.toml` that does not parse, comes back as a message saying
+why and what to change. The current protocol revision and the earlier handshake revisions are both
+served from the same command.
+
+Which tools a small model running on your own machine calls reliably is still being measured. The
+tools' names, arguments and wording can change before they leave pre-alpha.
+
+**What to change.** Nothing. The command line is unchanged.
+
+**Still not in this release: .NET.** The adapter now carries the `libxml2.so.2` the instrumentation
+engine needs on a Linux that has dropped it, such as Ubuntu 26.04, and uses it only when the machine
+lacks its own. It is still built from the source tree only, until it is built and tested on Windows
+as well.
+
+## 0.9.0 — enrolling takes only your address
+
+**Enrolling takes your address and nothing else.** `plumb account open --email ADDR` reaches
+plumbspec's own service at `https://support.plumbspec.org` when neither `--endpoint` nor
+`PLUMB_ENDPOINT` names another. A run still sends only where an enrolment or your environment says:
+the tool knowing the address never makes it a destination. `plumb --help` names where plumbspec's
+services are listed, at [plumbspec.org](https://plumbspec.org).
+
+**What to change.** Nothing. A script that relied on `plumb account` exiting `1` when no service
+was named now enrols with plumbspec's service instead. Pass `--endpoint` to keep it pointed
+elsewhere.
+
+**`evidence.failed` reads true on a proven story.** A failing test beside passing ones leaves the
+story proven, and the next step used to read as though it were not. It now says what to do in each
+case. On an unproven story, the failure is why the story is unproven. On a proven story, the other
+citations proved it and this test still says no: fix the code, or narrow the claim this test makes.
+
+**Not in this release: .NET.** The adapter is in the source tree and builds from it. No release
+carries it until it is built and tested on Windows as well as Linux. A .NET project run with this
+release is told the adapter could not be fetched.
+
 ## 0.8.3 — `--json` keeps the series
 
 **Fixed.** `plumb board --json --series FILE` printed the board and never wrote the history, without
