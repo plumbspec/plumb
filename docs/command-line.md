@@ -574,6 +574,17 @@ The surfaces the core publishes, each versioned on its own, are the **board**, t
 interface** and the **transport**. A module declares the version it speaks per surface; the
 [module contract](module-contract.md) says what each one is.
 
+## `plumb mcp`
+
+Serves the board to an agent over the Model Context Protocol, on stdin and stdout. It is the command
+an agent client is configured to start, not one you type: the client launches it and speaks the
+protocol to it until it closes its end.
+
+Two tools: `board`, which **is** the run — the suite under observation, answered with what
+`plumb board` prints — and `story`, one story's evidence read back from the last board without
+running anything. Both revisions of the protocol in use are served from the one command. See
+[Connecting an agent](connecting-an-agent.md).
+
 ## `plumb manifest`
 
 Works with a manifest a run produced. One subcommand.

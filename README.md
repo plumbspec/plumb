@@ -44,6 +44,9 @@ taking it asks anything of you.
 **Putting it in CI?** [Integrating with your tooling](docs/integrating-with-your-tooling.md#2-run-it-in-ci-and-gate-on-the-right-thing)
 has the whole recipe, and [Configuration](docs/configuration.md) lists every `plumb.toml` key.
 
+**An agent writing the code?** `plumb mcp` serves the board to any agent client over the Model
+Context Protocol — [Connecting an agent](docs/connecting-an-agent.md).
+
 The installer gives you one file with both language adapters inside it — no package index, no
 account. It mounts no modules, so `plumb series show|push|pull` is absent from it, though
 `plumb board --series FILE --push` still records a history and sends it. `pip install plumbspec`
