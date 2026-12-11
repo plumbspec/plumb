@@ -74,7 +74,9 @@ def _board(project: Path, build: Path) -> dict:
     The project is built here because building is the adopter's step and never plumb's: the board
     reads what `dotnet build` left, as it would in their repository.
     """
-    built = subprocess.run(["dotnet", "build", str(build)],
+    # From the project, so its `global.json` picks the SDK: a build under one SDK and a `dotnet
+    # test` under another is a run VSTest cannot start.
+    built = subprocess.run(["dotnet", "build", str(build)], cwd=project,
                            capture_output=True, text=True, timeout=600, env=_environment())
     assert built.returncode == 0, built.stdout[-3000:]
 
@@ -96,7 +98,7 @@ def _board(project: Path, build: Path) -> dict:
 def board():
     """One board over the reference .NET project, shared by the tests below, with its build
     output's digest taken either side of it."""
-    subprocess.run(["dotnet", "build", str(DOTNET / "sample" / "Tests")],
+    subprocess.run(["dotnet", "build", str(DOTNET / "sample" / "Tests")], cwd=DOTNET,
                    capture_output=True, timeout=600, env=_environment())
     before = _tree_digest(DOTNET / "sample")
     ran = _board(DOTNET, DOTNET / "sample" / "Tests")
@@ -333,6 +335,7 @@ def _built_sample(root: Path) -> Path:
     them."""
     for part in ("sample/App", "sample/Tests", "annotations"):
         shutil.copytree(DOTNET / part, root / part, symlinks=True)
+    shutil.copy(DOTNET / "global.json", root / "global.json")
     (root / "plumb.toml").write_text(
         'adapter = "dotnet"\n[dotnet]\ntests = "sample/Tests/bin/Debug/net6.0/Tests.dll"\n')
     return root

@@ -90,10 +90,13 @@ jobs:
             6.0.x
             10.0.402
 
+      # From `adapters/dotnet`, where its `global.json` pins the SDK: the runner carries newer ones
+      # (10.0.404, 11.0.100), and anywhere else the newest of them builds it.
       - name: build the .NET adapter and publish its instrumenter
+        working-directory: plumb/adapters/dotnet
         run: |
-          dotnet build adapters/dotnet/adapter
-          dotnet publish adapters/dotnet/instrumenter -r linux-x64 -c Release -o adapters/dotnet/build/instrumenter/linux-x64
+          dotnet build adapter
+          dotnet publish instrumenter -r linux-x64 -c Release -o build/instrumenter/linux-x64
 
       - name: install what the suite needs
         # From the extra pyproject declares, never a version typed here — a version in this file
