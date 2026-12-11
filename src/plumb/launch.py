@@ -1341,7 +1341,11 @@ def _profiler_variables(engine: Path, instrumenter: Path, where: "_Platform", pl
             say(f"dotnet: a profiler is already configured in this environment ({prefix}_PROFILER="
                 f"{current}), and it is not displaced — grounding is not observed this run")
             return {}
+    supplied = _engine_libraries(engine, instrumenter.parent / "lib", say)
+    if supplied is None:
+        return {}
     return {
+        **supplied,
         "CORECLR_ENABLE_PROFILING": "1",
         "CORECLR_PROFILER": ENGINE_CLASS,
         "CORECLR_PROFILER_PATH": str(engine),
@@ -1353,6 +1357,79 @@ def _profiler_variables(engine: Path, instrumenter: Path, where: "_Platform", pl
         "PLUMB_PLAN": str(plan),
         "PLUMB_INSTRUMENTER_LOG": str(log),
     }
+
+
+def _engine_libraries(engine: Path, carried: Path,
+                      say: Callable[[str], None]) -> dict[str, str] | None:
+    """What the testhost needs to load the engine on this machine, or ``None`` when it cannot be
+    loaded here at all (`dev07-1-3-sr17`).
+
+    The runtime skips a profiler it cannot load without a word to anybody, so a library the engine
+    needs and this machine lacks would otherwise cost the whole observation silently. Microsoft's
+    engine links ``libxml2.so.2`` in every Microsoft.CodeCoverage through 18.11.1, and Ubuntu 26.04
+    ships only ``libxml2.so.16``. What the engine needs is read from the engine, so a release that
+    needs something else is met the same way. A library the adapter carries is handed to the test
+    run alone, ahead of the run's own library path; anything else is named, and the suite runs
+    unobserved rather than not at all (`nfr2`).
+    """
+    missing = [name for name in _needed(engine) if not _loadable(name)]
+    if not missing:
+        return {}
+    lacking = [name for name in missing if not (carried / name).is_file()]
+    if lacking:
+        say(f"dotnet: the CLR Instrumentation Engine your test SDK restored needs "
+            f"{', '.join(lacking)}, which this machine cannot load and the adapter does not carry "
+            f"— the suite runs unobserved. Install it, or move Microsoft.NET.Test.Sdk to a release "
+            f"whose engine does not need it")
+        return None
+    say(f"dotnet: this machine cannot load {', '.join(missing)}, which the CLR Instrumentation "
+        f"Engine needs — the copy the adapter carries is given to the test run")
+    path = os.environ.get("LD_LIBRARY_PATH", "")
+    return {"LD_LIBRARY_PATH": os.pathsep.join(filter(None, (str(carried), path)))}
+
+
+def _needed(library: Path) -> list[str]:
+    """The shared libraries an ELF file names as needed, in its own order — nothing for a file that
+    is not one, so the check never stands between a run and its suite."""
+    import struct
+
+    try:
+        data = library.read_bytes()
+    except OSError:
+        return []
+    if data[:4] != b"\x7fELF" or len(data) < 64 or data[4] != 2 or data[5] != 1:
+        return []  # only 64-bit little-endian: every platform the engine ships an ELF for
+    try:
+        shoff, = struct.unpack_from("<Q", data, 0x28)
+        shentsize, shnum = struct.unpack_from("<HH", data, 0x3A)
+        sections = [struct.unpack_from("<IIQQQQIIQQ", data, shoff + i * shentsize)
+                    for i in range(shnum)]
+        dynamic = next((s for s in sections if s[1] == 6), None)  # SHT_DYNAMIC
+        if dynamic is None:
+            return []
+        strings = sections[dynamic[6]]  # sh_link: the string table its names are in
+        names = []
+        for at in range(dynamic[4], dynamic[4] + dynamic[5], 16):
+            tag, value = struct.unpack_from("<qQ", data, at)
+            if tag == 0:
+                break
+            if tag == 1:  # DT_NEEDED
+                start = strings[4] + value
+                names.append(data[start:data.index(b"\0", start)].decode())
+        return names
+    except (struct.error, ValueError, IndexError):
+        return []
+
+
+def _loadable(name: str) -> bool:
+    """Whether this machine's loader finds and loads a library by the name the engine asks for."""
+    import ctypes
+
+    try:
+        ctypes.CDLL(name)
+        return True
+    except OSError:
+        return False
 
 
 def _instrumenter_said(log: Path, say: Callable[[str], None]) -> bool:
@@ -1537,6 +1614,12 @@ DOTNET_ADAPTER = ("PlumbSpec.Adapter.dll", "PlumbSpec.Adapter.runtimeconfig.json
 RELEASE_KEY = "208BC1279656FEEA7C2F9A1D830604D51CA7D4FB"
 
 
+#: What each platform's zip carries for the engine to load where the machine has none
+#: (`dev07-1-3-sr17`): libxml2 2.13, the last release with the soname the engine links, built
+#: against glibc 2.17, with the notice its licence asks to travel with it.
+ENGINE_LIBRARIES = {"linux-x64": ("libxml2.so.2", "libxml2.Copyright")}
+
+
 def _instrumenter_files(rid: str) -> tuple[str, str]:
     """The instrumenter's native library for a platform, and the config the engine finds it by."""
     library = {"linux": ".so", "osx": ".dylib", "win": ".dll"}[rid.split("-")[0]]
@@ -1586,7 +1669,8 @@ def _fetched_dotnet(rid: str, say: Callable[[str], None]) -> Path:
     from plumb import __version__
 
     library, config = _instrumenter_files(rid)
-    members = (*DOTNET_ADAPTER, f"instrumenter/{rid}/{library}", f"instrumenter/{rid}/{config}")
+    members = (*DOTNET_ADAPTER, f"instrumenter/{rid}/{library}", f"instrumenter/{rid}/{config}",
+               *(f"instrumenter/{rid}/lib/{name}" for name in ENGINE_LIBRARIES.get(rid, ())))
     cached = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "plumb" / __version__ / "dotnet"
     if all((cached / member).is_file() for member in members):
         return cached

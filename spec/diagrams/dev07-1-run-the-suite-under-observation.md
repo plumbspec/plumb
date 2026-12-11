@@ -1,6 +1,6 @@
 # dev07-1 · run the suite under observation
 
-**Last updated** 2026-10-29 v15
+**Last updated** 2026-12-11 v16
 
 A sub-flow of [dev07 · run plumb](dev07-run-plumb.md). Entered when plumb is run, carrying the
 configuration, the annotations and the working tree. Exits to `dev07-3 · collect what the run
@@ -172,6 +172,10 @@ flowchart TD
     suite is launched, as dev00-1-1-ur7 refuses machinery the tool cannot supply
   * dev07-1-3-sr16 - each module is read as the runtime loaded it, never as it was before the run,
     because another tool may rewrite the build's output in between
+  * dev07-1-3-sr17 - a library the sharing host needs and the machine cannot load is supplied by
+    the adapter, to the test run alone, when the adapter carries it, as dev00-1-1-ur8 asks; one it
+    does not carry is named before the suite is launched, and the suite runs unobserved, as
+    dev07-1-3-nfr2 asks, rather than leaving the host to fail where nothing reports it
 
 #### Non-Functional Requirements
   * dev07-1-3-nfr1 - running under observation costs about what the tests already cost

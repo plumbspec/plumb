@@ -5,7 +5,10 @@ from it, so nothing here decides anything.
 
     dotnet build adapters/dotnet/adapter      # collector, probe and planner, into build/
     dotnet publish adapters/dotnet/instrumenter -r linux-x64 -c Release \
-        -o adapters/dotnet/build/instrumenter/linux-x64   # the instrumenter — both the publisher's step
+        -o adapters/dotnet/build/instrumenter/linux-x64   # the instrumenter
+    docker run --rm -v "$PWD:/w" -w /w quay.io/pypa/manylinux2014_x86_64 \
+        sh adapters/dotnet/compat/libxml2.sh adapters/dotnet/build/instrumenter/linux-x64/lib
+                                              # the libxml2 it carries — all three the publisher's steps
     dotnet build adapters/dotnet/sample/Tests # the sample's own build — the adopter's step
     plumb board --project adapters/dotnet     # one command, as for any project
 
@@ -22,6 +25,14 @@ that engine as one more instrumenter, so it runs beside coverage rather than ins
 profiler already set in your environment is never displaced: if it is the engine, plumb joins it;
 otherwise the run goes unobserved and says why. Microsoft ships the engine for Windows x86, x64 and
 arm64, Linux x64 and macOS x64; on Linux or macOS arm64 the board is refused by name (`sr15`).
+
+**A library the engine needs and your machine lacks is carried** (`dev07-1-3-sr17`). The engine in
+Microsoft.CodeCoverage through 18.11.1 links `libxml2.so.2`, and Ubuntu 26.04 ships only
+`libxml2.so.16`; an engine that cannot load is skipped by the runtime without a word, and every fact
+would read not-checked. Plumb reads what the engine needs from the engine, and where this machine
+cannot load it, gives the test run the copy the Linux adapter carries — libxml2 2.13.9, built against
+glibc 2.17 and linking only the C library — by putting it first on that run's `LD_LIBRARY_PATH`.
+The board says when it did. A library it does not carry is named, and the suite runs unobserved.
 
 **Your build's runtime, checked first** (`dev07-1-1`). Before anything is copied, the build's own
 `<tests>.deps.json` is read: an assembly it declares that is not in the output is refused by name,
@@ -142,6 +153,8 @@ platform — `https://plumb.plumbspec.org/<version>/plumb-dotnet-<rid>.zip`, nam
     PlumbSpec.Adapter.runtimeconfig.json
     instrumenter/<rid>/PlumbInstrumenter.so|.dylib|.dll
     instrumenter/<rid>/PlumbInstrumenter.config
+    instrumenter/linux-x64/lib/libxml2.so.2         Linux x64 only (`dev07-1-3-sr17`)
+    instrumenter/linux-x64/lib/libxml2.Copyright    its licence notice
 
 The first run that declares `adapter = "dotnet"` fetches the running platform's, checks its sha256
 against `SHA256SUMS` and the signature over those when `gpg` holds the release key, says which it

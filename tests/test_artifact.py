@@ -256,6 +256,8 @@ DOTNET_ZIP = {
     "PlumbSpec.Adapter.runtimeconfig.json": b'{"runtimeOptions": {}}',
     "instrumenter/linux-x64/PlumbInstrumenter.so": b"\x7fELF instrumenter",
     "instrumenter/linux-x64/PlumbInstrumenter.config": b"<config/>",
+    "instrumenter/linux-x64/lib/libxml2.so.2": b"\x7fELF libxml2",
+    "instrumenter/linux-x64/lib/libxml2.Copyright": b"MIT",
 }
 
 
@@ -332,6 +334,10 @@ def test_the_dotnet_adapter_is_fetched_for_its_platform_checked_and_unpacked(tmp
     assert (folder / "PlumbSpec.Adapter.runtimeconfig.json").is_file()
     assert (folder / "instrumenter" / "linux-x64" / "PlumbInstrumenter.so").read_bytes() == b"\x7fELF instrumenter"
     assert (folder / "instrumenter" / "linux-x64" / "PlumbInstrumenter.config").read_bytes() == b"<config/>"
+    # The library the engine may need and the machine may lack (`dev07-1-3-sr17`), with the notice
+    # its licence asks to travel with it.
+    assert (folder / "instrumenter" / "linux-x64" / "lib" / "libxml2.so.2").read_bytes() == b"\x7fELF libxml2"
+    assert (folder / "instrumenter" / "linux-x64" / "lib" / "libxml2.Copyright").is_file()
     told = "\n".join(said)
     assert "plumb-dotnet-linux-x64.zip" in told and "checksum ok" in told
     assert "gpg is not installed, so the signature was not checked" in told, (
