@@ -2,6 +2,27 @@
 
 What each release gives you, and what to change to take it.
 
+## 0.9.0 — enrolling takes only your address
+
+**Enrolling takes your address and nothing else.** `plumb account open --email ADDR` reaches
+plumbspec's own service at `https://support.plumbspec.org` when neither `--endpoint` nor
+`PLUMB_ENDPOINT` names another. A run still sends only where an enrolment or your environment says:
+the tool knowing the address never makes it a destination. `plumb --help` names where plumbspec's
+services are listed, at [plumbspec.org](https://plumbspec.org).
+
+**What to change.** Nothing. A script that relied on `plumb account` exiting `1` when no service
+was named now enrols with plumbspec's service instead. Pass `--endpoint` to keep it pointed
+elsewhere.
+
+**`evidence.failed` reads true on a proven story.** A failing test beside passing ones leaves the
+story proven, and the next step used to read as though it were not. It now says what to do in each
+case. On an unproven story, the failure is why the story is unproven. On a proven story, the other
+citations proved it and this test still says no: fix the code, or narrow the claim this test makes.
+
+**Not in this release: .NET.** The adapter is in the source tree and builds from it. No release
+carries it until it is built and tested on Windows as well as Linux. A .NET project run with this
+release is told the adapter could not be fetched.
+
 ## 0.8.3 — `--json` keeps the series
 
 **Fixed.** `plumb board --json --series FILE` printed the board and never wrote the history, without
