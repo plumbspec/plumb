@@ -57,7 +57,7 @@ def _environment() -> dict:
 
 
 def _engine(project: Path) -> Path:
-    """The engine the test project restored — never one plumb brings (`dev00-1-1-ur8`).
+    """The engine the test project restored — never one plumb brings (`dev00-1-1-ur08`).
 
     Searched for rather than spelled: the package moved it between versions — measured, 17.8 keeps
     it under `InstrumentationEngine/ubuntu/x64`, 17.14.1 under `ubuntu/x64`.

@@ -461,7 +461,7 @@ def test_a_platform_the_engine_is_not_shipped_for_is_refused_by_name(monkeypatch
 @needs_built_sample
 @pytest.mark.proves("dev07-1-3", depth="unit")
 def test_a_restore_without_the_engine_is_refused_by_name(tmp_path):
-    """The engine comes with the test SDK the project restores (`dev00-1-1-ur8`); a restore that
+    """The engine comes with the test SDK the project restores (`dev00-1-1-ur08`); a restore that
     lacks it is named, with what brings it, rather than found missing inside the testhost."""
     sys.path.insert(0, str(REPO / "src"))
     from plumb.launch import LaunchFailed, _engine, _engine_platform
