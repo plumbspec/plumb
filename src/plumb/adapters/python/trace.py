@@ -238,8 +238,8 @@ class _Recorder:
             self._enter(code)
             self._note_edge(frame, code)
             # Only an entry point needs its own return event.
-            return self if self.surface.is_entry_point(code) else None
-        if event == "return" and self.surface.is_entry_point(code):
+            return self if self._is_door(code) else None
+        if event == "return" and self._is_door(code):
             self._here()[0] -= 1
         return None
 
@@ -252,11 +252,20 @@ class _Recorder:
             cached = self._names[key] = self.surface.qualify(code)
         return cached
 
+    def _is_door(self, code) -> bool:
+        """`ProductionSurface.is_entry_point`, asked of the cached name (`dev07-1-3-nfr1`).
+
+        The surface's own check names the frame afresh, and naming resolves the file — a walk of
+        syscalls. Asked on every production call, twice on the way in and once on the way out of a
+        door, it cost plumb-ops' request-driving tests ~80x their plain time.
+        """
+        return self._name(code) in self.surface.entry_points
+
     def _enter(self, code) -> None:
         name = self._name(code)
         self.executed.append(name)
         here = self._here()
-        if self.surface.is_entry_point(code):
+        if name in self.surface.entry_points:
             # Outermost only. Depth is still 0 here, so this frame was entered from outside every
             # open window — the arrival rather than a door reached along the way (`dev07-1-4`). Taking
             # the innermost instead would let a later declaration rewrite the fact for a test that
