@@ -266,3 +266,32 @@ def test_a_test_driving_two_entrances_names_both_and_one_that_grounds_by_none_na
     assert trace_call(two, drive_both).entered_through == (
         "sample_project:handle_request", "sample_project:orphan")
     assert trace_call(surface, lambda: sample_project.orphan(3)).entered_through == ()
+
+
+@pytest.mark.proves("dev07-1-3", depth="component")
+def test_a_definition_called_many_times_is_named_once_per_window():
+    """Naming a frame resolves its file, which is a syscall walk, so it is paid per definition and
+    never per call (``dev07-1-3-nfr1``). Measured on plumb-ops: three tests driving thousands of
+    requests through a declared door ran ~80x slower under the board, because the door check named
+    every production call afresh — twice on the way in and once on the way out."""
+    import sample_project
+
+    named = []
+
+    class Counting(ProductionSurface):
+        def qualify(self, code):
+            named.append(code.co_name)
+            return super().qualify(code)
+
+    counting = Counting.of(SAMPLE, entry_points=("sample_project:handle_request",))
+
+    def many():
+        for n in range(500):
+            sample_project.handle_request(n)
+
+    trace = trace_call(counting, many)
+
+    assert trace.ran_under_entry_point
+    assert trace.entered_through == ("sample_project:handle_request",)
+    assert sorted(named) == ["_double", "handle_request"], \
+        "each definition is named once, however often it is called"
