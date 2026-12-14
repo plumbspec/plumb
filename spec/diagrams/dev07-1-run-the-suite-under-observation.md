@@ -276,6 +276,10 @@ flowchart TD
     what makes the fact the outermost
   * dev07-1-4-sr4 - thread accounting is sampled at the window's two ends, and both of its error
     directions read as `dispatched` — the answer that can cost a status and never grant one
+  * dev07-1-4-sr5 - a queued task is carried where the hand-off is performed, on the method the
+    runtime runs for every pool of the kind and never on an interface a pool overrides:
+    `ThreadPoolExecutor.execute` on the JVM, `ThreadPoolExecutor.submit` on Python, and the call
+    site of `Task.Run` on .NET, where the runtime's own libraries cannot be woven
 
 #### Non-Functional Requirements
   * dev07-1-4-nfr1 - a fact that cannot be gathered degrades and surfaces; the run never fails
