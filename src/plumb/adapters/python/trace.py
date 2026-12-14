@@ -142,11 +142,6 @@ class _Recorder:
     _watching: "weakref.WeakSet" = field(default_factory=weakref.WeakSet)
     _under_entry: bool = False
     _outside_entry: bool = False
-    #: filename -> is this ours. `owns` resolves a path, which is a syscall, and the same
-    #: handful of filenames recur for the entire run.
-    _owned: dict[str, bool] = field(default_factory=dict)
-    #: (filename, qualname) -> its citable name, for the same reason
-    _names: dict[tuple[str, str], str] = field(default_factory=dict)
     #: set while the recorder is doing its own bookkeeping, so it never observes itself
     _busy: bool = False
     #: Set when the window closes. `sys.settrace` cannot be cleared on somebody else's thread from
@@ -175,10 +170,8 @@ class _Recorder:
             self._busy = False
 
     def _owns(self, filename: str) -> bool:
-        cached = self._owned.get(filename)
-        if cached is None:
-            cached = self._owned[filename] = self.surface.owns(filename)
-        return cached
+        # The surface remembers the answer for the whole run (`dev07-1-3-nfr1`).
+        return self.surface.owns(filename)
 
     def watch(self, thread) -> None:
         """Take responsibility for a thread, from the side that knows (`dev07-1-3`).
@@ -244,21 +237,11 @@ class _Recorder:
         return None
 
     def _name(self, code) -> str:
-        # Keyed on what every runtime carries. `co_qualname` is 3.11 and up, and two definitions
-        # never share a file, a first line and a bare name.
-        key = (code.co_filename, code.co_firstlineno, code.co_name)
-        cached = self._names.get(key)
-        if cached is None:
-            cached = self._names[key] = self.surface.qualify(code)
-        return cached
+        # The surface remembers the answer for the whole run (`dev07-1-3-nfr1`).
+        return self.surface.qualify(code)
 
     def _is_door(self, code) -> bool:
-        """`ProductionSurface.is_entry_point`, asked of the cached name (`dev07-1-3-nfr1`).
-
-        The surface's own check names the frame afresh, and naming resolves the file — a walk of
-        syscalls. Asked on every production call, twice on the way in and once on the way out of a
-        door, it cost plumb-ops' request-driving tests ~80x their plain time.
-        """
+        """Is this frame a declared door? Asked on every production call, so of the remembered name."""
         return self._name(code) in self.surface.entry_points
 
     def _enter(self, code) -> None:
