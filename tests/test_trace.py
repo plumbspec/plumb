@@ -160,8 +160,9 @@ def test_a_per_thread_tracer_may_not_claim_inert_while_threads_are_unaccounted_f
     proof a structural story needs* — so a test that ran production code on a pool thread could
     prove a structural story. A false PROVEN, in the shipped adapter.
     """
+    import queue
     import sys
-    from concurrent.futures import ThreadPoolExecutor
+    import threading
 
     sys.path.insert(0, str(SAMPLE.parent))
     import sample_project
@@ -169,14 +170,19 @@ def test_a_per_thread_tracer_may_not_claim_inert_while_threads_are_unaccounted_f
     from plumb.adapters.python.grounding import fact
     from plumb.core.manifest import DISPATCHED, INERT
 
-    pool = ThreadPoolExecutor(1)
+    # A thread that predates the window and takes its work off a queue: nothing marks the hand-off,
+    # so nothing can follow it (`dev07-1-3-u04`). A pool's queued task is followed (`dev07-1-4-sr5`),
+    # so it is no longer the work that escapes.
+    work, done = queue.Queue(), queue.Queue()
+    worker = threading.Thread(target=lambda: done.put(work.get()()), daemon=True)
+    worker.start()
     try:
-        pool.submit(lambda: None).result()      # pre-existing, as every real pool is
         with tracing(surface) as recorder:
-            pool.submit(sample_project.handle_request, 1).result()
+            work.put(lambda: sample_project.handle_request(1))
+            done.get(timeout=10)
         observed = fact(recorder.sealed(), surface)
     finally:
-        pool.shutdown()
+        worker.join(timeout=10)
 
     assert observed != INERT, "the entry point ran; claiming nothing ran is the fake, inverted"
     assert observed == DISPATCHED, "say what happened: it left for a thread we could not follow"
@@ -301,3 +307,92 @@ def test_a_production_file_is_placed_once_per_run_however_many_windows_open_on_i
     assert trace.entered_through == ("sample_project:handle_request",)
     assert fixture.reads, "a fixture's read is still seen"
     assert len(placed) == 1, f"placed {len(placed)} times; once per run is the requirement"
+
+
+@pytest.mark.proves("dev07-1-4", depth="component")
+@pytest.mark.parametrize("hand_off", ["submit", "map", "run_in_executor", "a pool started inside"])
+def test_a_task_queued_to_a_pool_already_running_carries_the_window(surface, hand_off):
+    """The pool is the ordinary one: started before the test, serving every submitter. The window is
+    carried on `ThreadPoolExecutor.submit`, which every route into the pool runs (`dev07-1-4-sr5`).
+    It was carried on `Executor.submit`, which `ThreadPoolExecutor` overrides, so nothing queued to
+    a pool was ever followed."""
+    import asyncio
+    import sys
+    from concurrent.futures import ThreadPoolExecutor
+
+    sys.path.insert(0, str(SAMPLE.parent))
+    import sample_project
+
+    from plumb.adapters.python.grounding import fact
+    from plumb.core.manifest import GROUNDED
+
+    def queue_it(pool):
+        if hand_off in ("submit", "a pool started inside"):
+            return pool.submit(sample_project.handle_request, 1).result()
+        if hand_off == "map":
+            return list(pool.map(sample_project.handle_request, [1]))
+        return asyncio.run(_in_executor(pool, sample_project.handle_request, 1))
+
+    pool = ThreadPoolExecutor(1)
+    try:
+        if hand_off != "a pool started inside":
+            pool.submit(lambda: None).result()      # pre-existing, as every real pool is
+        with tracing(surface) as recorder:
+            queue_it(pool)
+        trace = recorder.sealed()
+        pool.submit(sample_project.orphan, 1).result()     # after the window: nobody's business
+    finally:
+        pool.shutdown()
+
+    assert trace.entered_through == ("sample_project:handle_request",)
+    assert "sample_project:orphan" not in trace.executed, "the window is released with the task"
+    assert fact(trace, surface) == GROUNDED
+
+
+async def _in_executor(pool, fn, *args):
+    import asyncio
+    return await asyncio.get_running_loop().run_in_executor(pool, fn, *args)
+
+
+_INSTRUMENTS = ["settrace"] + (["monitoring"] if hasattr(__import__("sys"), "monitoring") else [])
+
+
+@pytest.mark.proves("dev07-1-3", depth="component")
+@pytest.mark.parametrize("instrument", _INSTRUMENTS)
+def test_one_thread_recording_a_read_does_not_blind_the_window_on_another(monkeypatch, instrument):
+    """The recorder steps aside while it does its own bookkeeping, so it never observes itself. That
+    is a fact about **one** thread (`dev07-1-3-sr05`): held for the whole recorder, a read noted on
+    the test's thread dropped everything a worker ran meanwhile. Found on 3.9, where asyncio opens a
+    file on the loop's thread while the executor runs the task."""
+    import sys
+    import threading
+
+    from plumb.adapters.python import trace as tracer
+
+    sys.path.insert(0, str(SAMPLE.parent))
+    import sample_project
+
+    monkeypatch.setattr(tracer, "INSTRUMENT", instrument)
+    marker = str((SAMPLE / "__init__.py").resolve())
+    worked = threading.Event()
+
+    class Slow(ProductionSurface):
+        def owns(self, filename):
+            if filename == marker and threading.current_thread() is threading.main_thread():
+                worked.wait(timeout=10)       # the read is being noted while the worker runs
+            return super().owns(filename)
+
+    surface = Slow.of(SAMPLE, entry_points=("sample_project:handle_request",))
+
+    def worker():
+        sample_project.handle_request(1)
+        worked.set()
+
+    with tracing(surface) as recorder:
+        thread = threading.Thread(target=worker)
+        thread.start()
+        open(marker).close()
+        thread.join(timeout=10)
+
+    assert worked.is_set()
+    assert recorder.sealed().entered_through == ("sample_project:handle_request",)
