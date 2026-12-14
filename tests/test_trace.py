@@ -269,29 +269,35 @@ def test_a_test_driving_two_entrances_names_both_and_one_that_grounds_by_none_na
 
 
 @pytest.mark.proves("dev07-1-3", depth="component")
-def test_a_definition_called_many_times_is_named_once_per_window():
-    """Naming a frame resolves its file, which is a syscall walk, so it is paid per definition and
-    never per call (``dev07-1-3-nfr1``). Measured on plumb-ops: three tests driving thousands of
-    requests through a declared door ran ~80x slower under the board, because the door check named
-    every production call afresh — twice on the way in and once on the way out."""
+def test_a_production_file_is_placed_once_per_run_however_many_windows_open_on_it(monkeypatch):
+    """Placing a file — resolving it and finding its root — is a syscall walk plus a pass over every
+    root, so a run pays it once per file and never per call or per window (``dev07-1-3-nfr1``).
+    Measured on plumb-ops: the door check placing every call made request-driving tests ~80x
+    plain, and a fresh placement in every fixture's window cost a migrating fixture ~0.8s each."""
+    import pathlib
+
     import sample_project
+    from plumb.adapters.python.trace import watching_reads
 
-    named = []
+    module = str((SAMPLE / "__init__.py").resolve())
+    placed = []
+    resolve = pathlib.Path.resolve
 
-    class Counting(ProductionSurface):
-        def qualify(self, code):
-            named.append(code.co_name)
-            return super().qualify(code)
+    def counting(self, *args, **kwargs):
+        if str(self) == module:
+            placed.append(self)
+        return resolve(self, *args, **kwargs)
 
-    counting = Counting.of(SAMPLE, entry_points=("sample_project:handle_request",))
+    surface = ProductionSurface.of(SAMPLE, entry_points=("sample_project:handle_request",))
+    monkeypatch.setattr(pathlib.Path, "resolve", counting)
 
-    def many():
-        for n in range(500):
-            sample_project.handle_request(n)
+    for _ in range(50):
+        trace = trace_call(surface, lambda: [sample_project.handle_request(n) for n in range(20)])
+        with watching_reads(surface) as fixture:
+            (SAMPLE / "__init__.py").read_text()
 
-    trace = trace_call(counting, many)
-
+    monkeypatch.undo()
     assert trace.ran_under_entry_point
     assert trace.entered_through == ("sample_project:handle_request",)
-    assert sorted(named) == ["_double", "handle_request"], \
-        "each definition is named once, however often it is called"
+    assert fixture.reads, "a fixture's read is still seen"
+    assert len(placed) == 1, f"placed {len(placed)} times; once per run is the requirement"
