@@ -149,8 +149,11 @@ class _Recorder:
     _watching: "weakref.WeakSet" = field(default_factory=weakref.WeakSet)
     _under_entry: bool = False
     _outside_entry: bool = False
-    #: set while the recorder is doing its own bookkeeping, so it never observes itself
-    _busy: bool = False
+    #: The threads doing their own bookkeeping right now, by ident. **Per thread** (`dev07-1-3-sr05`):
+    #: a single flag set while one thread noted a read blinded the window on every other thread,
+    #: and a pool worker's whole task went unrecorded. A set, so the ordinary case — nobody busy —
+    #: costs one truth test on every event. Kept so the recorder never observes itself.
+    _busy: set = field(default_factory=set)
     #: Set when the window closes. `sys.settrace` cannot be cleared on somebody else's thread from
     #: here, so a watched thread detaches itself on its next event instead. Without it a pooled
     #: worker stays bound to a sealed recorder and reports the next submitter's work into it.
@@ -171,12 +174,17 @@ class _Recorder:
         check this makes — which lives in :mod:`plumb.adapters.python.surface` — was being traced as production
         code the test ran. Excluding this module alone was not enough for that reason.
         """
-        self._busy = True
+        me = threading.get_ident()
+        self._busy.add(me)
         try:
             if self._owns(filename):
                 self.reads.append(filename)
         finally:
-            self._busy = False
+            self._busy.discard(me)
+
+    def _stepped_aside(self) -> bool:
+        """Is this thread in the recorder's own bookkeeping?"""
+        return bool(self._busy) and threading.get_ident() in self._busy
 
     def _owns(self, filename: str) -> bool:
         # The surface remembers the answer for the whole run (`dev07-1-3-nfr1`).
@@ -236,7 +244,7 @@ class _Recorder:
         answering a question nobody asked, and it cost a 164x slowdown when the traced window
         happened to contain a nested test session.
         """
-        if self._busy:
+        if self._stepped_aside():
             return None
         if self._closed or not self._mine():
             # Not ours to watch. Detach from this thread rather than filter it forever.
@@ -381,9 +389,14 @@ def _propagating(recorder: "_Recorder") -> Iterator[None]:
     Both wrappers are installed for the traced window and removed after, and each defers to what it
     replaced, so a host that has wrapped these itself is left working.
     """
-    import concurrent.futures
+    # The pool's own `submit`, which `map`, `run_in_executor` and every other way into a thread
+    # pool runs (`dev07-1-4-sr5`) — the JVM adapter carries on `ThreadPoolExecutor.execute` for the
+    # same reason. `Executor.submit` is the interface, and the pool overrides it, so carrying there
+    # followed no task at all. A process pool is not this: its task crosses into another process,
+    # and a wrapper would have to be pickled to get there.
+    from concurrent.futures import ThreadPoolExecutor
 
-    started, submitted = threading.Thread.start, concurrent.futures.Executor.submit
+    started, submitted = threading.Thread.start, ThreadPoolExecutor.submit
 
     def start(thread, *args, **kwargs):
         # On the STARTING thread, which is the only side that knows whether a window is open.
@@ -405,11 +418,11 @@ def _propagating(recorder: "_Recorder") -> Iterator[None]:
         finally:
             recorder._depth.pooling = False
 
-    threading.Thread.start, concurrent.futures.Executor.submit = start, submit
+    threading.Thread.start, ThreadPoolExecutor.submit = start, submit
     try:
         yield
     finally:
-        threading.Thread.start, concurrent.futures.Executor.submit = started, submitted
+        threading.Thread.start, ThreadPoolExecutor.submit = started, submitted
 
 
 def _carrying(recorder: "_Recorder", task):
@@ -550,7 +563,7 @@ def _on_call(code, offset):
     if not _production_somewhere(code):
         return None
     recorder = _owner()
-    if recorder is None or recorder._busy or recorder._passes_by(code):
+    if recorder is None or recorder._stepped_aside() or recorder._passes_by(code):
         return None
     recorder._enter(code)
     recorder._note_edge(sys._getframe(1), code)
@@ -570,7 +583,7 @@ def _leave(code) -> None:
     if not _production_somewhere(code):
         return
     recorder = _owner()
-    if recorder is None or recorder._busy:
+    if recorder is None or recorder._stepped_aside():
         return
     # Only a door entered in this window closes one, as only a frame `sys.settrace` was asked about
     # is handed its return.
