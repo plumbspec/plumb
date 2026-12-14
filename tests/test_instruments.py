@@ -82,7 +82,7 @@ def test_both_instruments_record_the_same_trace(monkeypatch, shapes, workload):
 
 @needs_monitoring
 @pytest.mark.proves("dev07-1-3", depth="component")
-def test_both_instruments_agree_on_a_task_queued_to_a_pool_that_was_already_running(
+def test_both_instruments_follow_a_task_queued_to_a_pool_that_was_already_running(
         monkeypatch, shapes):
     pool = ThreadPoolExecutor(1)
     try:
@@ -91,7 +91,7 @@ def test_both_instruments_agree_on_a_task_queued_to_a_pool_that_was_already_runn
     finally:
         pool.shutdown()
 
-    assert settrace.executed, "the workload has to touch the artifact"
+    assert "sample_instruments:door" in settrace.entered_through
     assert monitoring == settrace
 
 
