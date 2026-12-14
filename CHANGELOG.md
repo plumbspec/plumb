@@ -2,6 +2,31 @@
 
 What each release gives you, and what to change to take it.
 
+## 0.9.1 — the Python adapter costs about what your tests cost
+
+**Faster.** Under `plumb board`, the Python adapter's cost no longer grows with how often your
+code runs. A suite measured at 7× its plain pytest time under 0.8.3 runs at about 1.05× under this
+release.
+
+- Each production function is named once per run, not on every call. A test that drove thousands
+  of requests through an entry point ran 80× slower than plain pytest, and now runs about 2× slower.
+- A file your fixtures open is placed once per run, not once per fixture. A fixture applying a
+  hundred migration files spent most of a second on this, every time it ran.
+- On Python 3.12 and later, the adapter observes through `sys.monitoring`, which stops reporting
+  code outside your production roots after its first call. Python 3.9 to 3.11 keep `sys.settrace`.
+  Both record the same facts, so a board does not depend on the interpreter that ran it.
+
+**Fixed.**
+
+- Work queued to a thread pool is followed. A task sent with `submit`, `map` or asyncio's
+  `run_in_executor` to a `ThreadPoolExecutor` that was already running used to go unobserved, so its
+  test read `dispatched` or `ungrounded`. It now reads what the task did, such as `grounded`.
+- Work on another thread is no longer dropped while the test's own thread opens a file. On Python
+  3.9 this lost every task `run_in_executor` ran.
+
+**What to change.** Nothing. A test that read `dispatched` because its work went to a thread pool
+may now read `grounded`.
+
 ## 0.9.0 — enrolling takes only your address
 
 **Enrolling takes your address and nothing else.** `plumb account open --email ADDR` reaches
