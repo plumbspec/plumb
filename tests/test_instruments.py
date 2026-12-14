@@ -131,3 +131,25 @@ def test_a_thread_started_in_a_window_inside_a_window_is_still_followed(monkeypa
 @pytest.mark.proves("dev07-1-3", depth="component")
 def test_the_cheaper_instrument_is_the_one_a_capable_runtime_gets():
     assert tracer.INSTRUMENT == "monitoring"
+
+
+@needs_monitoring
+@pytest.mark.proves("dev07-1-3", depth="component")
+def test_both_instruments_agree_on_cases_filed_over_http_until_a_bound_refuses(monkeypatch):
+    """The receiver that made the adapter 80x slower: every request served on a thread the server
+    starts, through one declared door, until the bound refuses (`sample_receiver`)."""
+    sys.path.insert(0, str(SAMPLE.parent))
+    import sample_receiver
+
+    surface = ProductionSurface.of(SAMPLE.parent / "sample_receiver",
+                                   entry_points=("sample_receiver:Handler._dispatch",))
+    seen, codes = {}, {}
+    for name in ("settrace", "monitoring"):
+        monkeypatch.setattr(tracer, "INSTRUMENT", name)
+        with tracer.tracing(surface) as recorder:
+            codes[name] = sample_receiver.drive(sample_receiver.BOUND + 5)
+        seen[name] = recorder.sealed()
+
+    assert codes["settrace"][-1] == 429, "the workload has to reach the bound"
+    assert seen["settrace"].entered_through == ("sample_receiver:Handler._dispatch",)
+    assert seen["monitoring"] == seen["settrace"]
