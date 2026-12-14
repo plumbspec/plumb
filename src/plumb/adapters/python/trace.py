@@ -504,10 +504,11 @@ _FREE_TOOLS = (3, 4)
 _tool: "int | None" = None
 #: Windows open under `sys.monitoring`, innermost last.
 _monitoring: list = []
-#: The (surface, ignored names) that code was switched off for. Switched off is global per code
-#: location, and code one surface passes by can be production to another, so another surface's
-#: window starts by switching everything back on.
-_switched_off_for: "tuple | None" = None
+#: The windows code has been switched off for, as (surface, ignored names): every switched-off
+#: location passes by all of them. Switched off is global per location, so it holds only while each
+#: open window is one of these. Closing a window keeps that true; opening one for another surface
+#: does not, and switches everything back on. None means nothing is switched off.
+_switched_off_for: "list | None" = None
 
 
 def _claim_tool() -> "int | None":
@@ -550,11 +551,23 @@ def _owner():
     return None
 
 
-def _switch_off(code) -> bool:
-    """May this code's events go for good? Only with one window open, so the one surface deciding is
-    the one every event would be asked of."""
-    return (len(_monitoring) == 1 and _switched_off_for is not None
-            and _monitoring[0]._passes_by(code))
+def _switch_off(code, leaving: bool = False) -> bool:
+    """May this code's events go for good? When every open window passes it by — or, for a return,
+    when it is a door to none of them, since only a door's return closes anything."""
+    if not _monitoring:
+        return False
+    for recorder in _monitoring:
+        if not (recorder._passes_by(code) or (leaving and not recorder._is_door(code))):
+            return False
+    global _switched_off_for
+    open_now = [(recorder.surface, recorder._ignore) for recorder in _monitoring]
+    _switched_off_for = open_now if _switched_off_for is None else [
+        key for key in _switched_off_for if _among(key, open_now)]
+    return True
+
+
+def _among(key, keys) -> bool:
+    return any(key[0] is surface and key[1] == ignored for surface, ignored in keys)
 
 
 def _on_call(code, offset):
@@ -594,8 +607,7 @@ def _leave(code) -> None:
 
 
 def _on_return(code, offset, value):
-    if _switch_off(code) or (len(_monitoring) == 1 and _switched_off_for is not None
-                             and not _monitoring[0]._is_door(code)):
+    if _switch_off(code, leaving=True):
         return sys.monitoring.DISABLE
     _leave(code)
     return None
@@ -607,8 +619,13 @@ def _on_unwind(code, offset, exception):
 
 
 def _open_monitoring(recorder: "_Recorder") -> None:
+    global _switched_off_for
+    if _switched_off_for is not None and not _among(
+            (recorder.surface, recorder._ignore), _switched_off_for):
+        # What was switched off was decided without this window, and may be its production code.
+        sys.monitoring.restart_events()
+        _switched_off_for = None
     _monitoring.append(recorder)
-    _settle()
     events = sys.monitoring.events
     sys.monitoring.set_events(_tool, events.PY_START | events.PY_RESUME | events.PY_THROW
                               | events.PY_RETURN | events.PY_YIELD | events.PY_UNWIND)
@@ -618,21 +635,6 @@ def _close_monitoring(recorder: "_Recorder") -> None:
     _monitoring.remove(recorder)
     if not _monitoring:
         sys.monitoring.set_events(_tool, 0)
-    _settle()
-
-
-def _settle() -> None:
-    """Switch everything back on whenever what was switched off was decided for another surface."""
-    global _switched_off_for
-    key = None
-    if len(_monitoring) == 1:
-        key = (_monitoring[0].surface, _monitoring[0]._ignore)
-    if _switched_off_for is not None and (key is None or key[0] is not _switched_off_for[0]
-                                          or key[1] != _switched_off_for[1]):
-        sys.monitoring.restart_events()
-        _switched_off_for = None
-    if key is not None and _switched_off_for is None:
-        _switched_off_for = key
 
 
 @contextmanager
