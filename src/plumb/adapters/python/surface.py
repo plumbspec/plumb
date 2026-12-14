@@ -8,7 +8,7 @@ that rots and the reason grounding is computed from a call tree instead.
 from __future__ import annotations
 
 import ast
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from types import CodeType
@@ -127,6 +127,14 @@ class ProductionSurface:
 
     roots: tuple[Path, ...]
     entry_points: frozenset[str] = frozenset()
+    #: filename -> (resolved path, the root holding it or None). Placing a file is a syscall walk
+    #: and a pass over every root, and the same files recur all run, so each is placed once per
+    #: surface — which is once per run (`dev07-1-3-nfr1`). Per window was not enough: plumb-ops'
+    #: fixtures open 114 migrations each and paid ~0.8s apiece re-placing them.
+    _placed: dict = field(default_factory=dict, init=False, repr=False, compare=False, hash=False)
+    #: (filename, first line, bare name) -> citable name, for the same reason. Keyed on what every
+    #: runtime carries: `co_qualname` is 3.11 and up, and two definitions never share all three.
+    _named: dict = field(default_factory=dict, init=False, repr=False, compare=False, hash=False)
 
     @classmethod
     def of(cls, *roots: Path | str, entry_points: tuple[str, ...] = ()) -> "ProductionSurface":
@@ -168,15 +176,29 @@ class ProductionSurface:
         """False means grounding cannot be computed — the `not-checked` case (``dev07-1-4``)."""
         return bool(self.entry_points)
 
-    def owns(self, filename: str) -> bool:
-        """Is this file production code? Path containment, not import machinery."""
+    def _place(self, filename: str) -> tuple:
+        """Where a file is, and which root holds it — worked out once per file (`dev07-1-3-nfr1`)."""
+        placed = self._placed.get(filename)
+        if placed is None:
+            placed = self._placed[filename] = self._locate_file(filename)
+        return placed
+
+    def _locate_file(self, filename: str) -> tuple:
         if not filename or filename.startswith("<"):
-            return False
+            return None, None
         try:
-            path = Path(filename).resolve()
+            # Resolve once: resolving is a syscall walk.
+            resolved = Path(filename).resolve()
         except (OSError, ValueError):
-            return False
-        return any(path.is_relative_to(root) for root in self.roots)
+            return None, None
+        return resolved, next((r for r in self.roots if resolved.is_relative_to(r)), None)
+
+    def owns(self, filename: str) -> bool:
+        """Is this file production code? Path containment, not import machinery.
+
+        Asked on every call event the trace sees, so the remembered answer is read inline."""
+        placed = self._placed.get(filename) or self._place(filename)
+        return placed[1] is not None
 
     def is_entry_point(self, code: CodeType) -> bool:
         return self.qualify(code) in self.entry_points
@@ -214,11 +236,17 @@ class ProductionSurface:
         so the rule reaches the trace, the edges, the door match and mutation's scope alike
         (``dev07-1-3-sr08``).
         """
+        key = (code.co_filename, code.co_firstlineno, code.co_name)
+        name = self._named.get(key)
+        if name is None:
+            name = self._named[key] = self._qualify(code)
+        return name
+
+    def _qualify(self, code: CodeType) -> str:
         path = Path(code.co_filename)
         named = definition(qualname_of(code))
-        # Resolve once: this runs per traced frame, and resolving is a syscall.
-        resolved = path.resolve()
-        for root in self.roots:
+        resolved, root = self._place(code.co_filename)
+        if root is not None:
             # A root may be a **file**, not only a directory. A project whose tests sit beside its
             # code has to name files — declaring the directory would put the tests inside a
             # production root, where every test frame counts as production and a structural story
@@ -228,10 +256,9 @@ class ProductionSurface:
             # evidence that had failed rather than a tool that had fallen over.
             if resolved == root:
                 return f"{root.stem}:{named}"
-            if resolved.is_relative_to(root):
-                rel = resolved.relative_to(root).with_suffix("")
-                parts = [root.name, *rel.parts]
-                if parts[-1] == "__init__":
-                    parts.pop()
-                return f"{'.'.join(parts)}:{named}"
+            rel = resolved.relative_to(root).with_suffix("")
+            parts = [root.name, *rel.parts]
+            if parts[-1] == "__init__":
+                parts.pop()
+            return f"{'.'.join(parts)}:{named}"
         return f"{path.stem}:{named}"
