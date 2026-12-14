@@ -172,6 +172,9 @@ flowchart TD
     suite is launched, as dev00-1-1-ur7 refuses machinery the tool cannot supply
   * dev07-1-3-sr16 - each module is read as the runtime loaded it, never as it was before the run,
     because another tool may rewrite the build's output in between
+  * dev07-1-3-sr18 - where a runtime offers a cheaper hook than the one every supported runtime
+    carries, the adapter takes the cheaper one there, and the trace it records is the trace the
+    other records, so no fact depends on which runtime observed it
 
 #### Non-Functional Requirements
   * dev07-1-3-nfr1 - running under observation costs about what the tests already cost
