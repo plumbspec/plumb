@@ -48,6 +48,13 @@ _SELF = frozenset({__file__, str(Path(__file__).resolve())})
 #: is far enough away that the edge says more about the intervening machinery than about the system.
 CALLER_SEARCH_DEPTH = 4
 
+#: Which hook a window observes with (`dev07-1-3-sr18`). `sys.monitoring` (3.12 and up) lets a code
+#: object's events be switched off once, so code that is not production costs a run one event in
+#: total; `sys.settrace`, which every supported runtime carries, pays for every call to it. Both
+#: record the same trace — `tests/test_instruments.py` holds them to it — so the choice is cost
+#: alone and no fact depends on it.
+INSTRUMENT = "monitoring" if hasattr(sys, "monitoring") else "settrace"
+
 # An audit hook cannot be removed once installed, so exactly one is added at import and it
 # consults whichever recorder is active. Installing per-test would leak a hook per test.
 _active: "_Recorder | None" = None
@@ -142,11 +149,6 @@ class _Recorder:
     _watching: "weakref.WeakSet" = field(default_factory=weakref.WeakSet)
     _under_entry: bool = False
     _outside_entry: bool = False
-    #: filename -> is this ours. `owns` resolves a path, which is a syscall, and the same
-    #: handful of filenames recur for the entire run.
-    _owned: dict[str, bool] = field(default_factory=dict)
-    #: (filename, qualname) -> its citable name, for the same reason
-    _names: dict[tuple[str, str], str] = field(default_factory=dict)
     #: set while the recorder is doing its own bookkeeping, so it never observes itself
     _busy: bool = False
     #: Set when the window closes. `sys.settrace` cannot be cleared on somebody else's thread from
@@ -158,6 +160,8 @@ class _Recorder:
     #: test from inside its own frame — a pytest hookwrapper does exactly this — is resumed
     #: while tracing is live, so its frame lands in the very call tree it is collecting.
     _ignore: frozenset[str] = frozenset()
+    #: Observed through `sys.monitoring` rather than `sys.settrace` (`dev07-1-3-sr18`).
+    _monitored: bool = False
 
     def note_read(self, filename: str) -> None:
         """Record a read, without the recording itself becoming something to record.
@@ -175,10 +179,8 @@ class _Recorder:
             self._busy = False
 
     def _owns(self, filename: str) -> bool:
-        cached = self._owned.get(filename)
-        if cached is None:
-            cached = self._owned[filename] = self.surface.owns(filename)
-        return cached
+        # The surface remembers the answer for the whole run (`dev07-1-3-nfr1`).
+        return self.surface.owns(filename)
 
     def watch(self, thread) -> None:
         """Take responsibility for a thread, from the side that knows (`dev07-1-3`).
@@ -188,6 +190,16 @@ class _Recorder:
         receiving thread from inside `Thread.start`.
         """
         self._watching.add(thread)
+
+    def _opened(self) -> dict:
+        """This thread's doors entered in this window and not yet left, per code object.
+
+        `sys.monitoring` reports every return, where `sys.settrace` hands one only to a frame it was
+        asked about; counting the doors entered is how the two close the same windows."""
+        opened = getattr(self._depth, "opened", None)
+        if opened is None:
+            opened = self._depth.opened = {}
+        return opened
 
     def _here(self) -> list:
         """This thread's entry depth, as a one-element box."""
@@ -232,8 +244,7 @@ class _Recorder:
             return None
         code = frame.f_code
         if event == "call":
-            if (code.co_filename in _SELF or qualname_of(code) in self._ignore
-                    or not self._owns(code.co_filename)):
+            if self._passes_by(code):
                 return None
             self._enter(code)
             self._note_edge(frame, code)
@@ -243,22 +254,17 @@ class _Recorder:
             self._here()[0] -= 1
         return None
 
+    def _passes_by(self, code) -> bool:
+        """Code this window never records, on any thread: not production, or the tracer's own."""
+        return (code.co_filename in _SELF or qualname_of(code) in self._ignore
+                or not self._owns(code.co_filename))
+
     def _name(self, code) -> str:
-        # Keyed on what every runtime carries. `co_qualname` is 3.11 and up, and two definitions
-        # never share a file, a first line and a bare name.
-        key = (code.co_filename, code.co_firstlineno, code.co_name)
-        cached = self._names.get(key)
-        if cached is None:
-            cached = self._names[key] = self.surface.qualify(code)
-        return cached
+        # The surface remembers the answer for the whole run (`dev07-1-3-nfr1`).
+        return self.surface.qualify(code)
 
     def _is_door(self, code) -> bool:
-        """`ProductionSurface.is_entry_point`, asked of the cached name (`dev07-1-3-nfr1`).
-
-        The surface's own check names the frame afresh, and naming resolves the file — a walk of
-        syscalls. Asked on every production call, twice on the way in and once on the way out of a
-        door, it cost plumb-ops' request-driving tests ~80x their plain time.
-        """
+        """Is this frame a declared door? Asked on every production call, so of the remembered name."""
         return self._name(code) in self.surface.entry_points
 
     def _enter(self, code) -> None:
@@ -416,11 +422,13 @@ def _carrying(recorder: "_Recorder", task):
     def carried(*args, **kwargs):
         was_traced, was_mine = sys.gettrace(), getattr(recorder._depth, "mine", None)
         recorder._depth.mine = True
-        sys.settrace(recorder)
+        if not recorder._monitored:
+            sys.settrace(recorder)
         try:
             return task(*args, **kwargs)
         finally:
-            sys.settrace(was_traced)
+            if not recorder._monitored:
+                sys.settrace(was_traced)
             recorder._depth.mine = was_mine
 
     return carried
@@ -438,7 +446,8 @@ def tracing(surface: ProductionSurface,
     """
     global _active
     _install_audit_hook()
-    recorder = _Recorder(surface, _ignore=ignore)
+    monitored = INSTRUMENT == "monitoring" and _claim_tool() is not None
+    recorder = _Recorder(surface, _ignore=ignore, _monitored=monitored)
     recorder.watch(threading.current_thread())
     previous_tracer, previous_active = sys.gettrace(), _active
     # Reading the module's global hook back is 3.10 and up, and looked up by name rather than
@@ -449,17 +458,168 @@ def tracing(surface: ProductionSurface,
     previous_hook = read_global_hook() if read_global_hook is not None else None
     _active = recorder
     recorder.note_threads()
-    threading.settrace(recorder)
-    sys.settrace(recorder)
+    if monitored:
+        _open_monitoring(recorder)
+    else:
+        threading.settrace(recorder)
+        sys.settrace(recorder)
     try:
         with _propagating(recorder):
             yield recorder
     finally:
         recorder._closed = True
-        sys.settrace(previous_tracer)
-        threading.settrace(previous_hook)
+        if monitored:
+            _close_monitoring(recorder)
+        else:
+            sys.settrace(previous_tracer)
+            threading.settrace(previous_hook)
         recorder.note_threads()
         _active = previous_active
+
+
+# ---- `sys.monitoring`, where the runtime has it (`dev07-1-3-sr18`) ---------------------------------
+#
+# The same observations as `_Recorder.__call__`, mapped event for event onto what `sys.settrace` is
+# itself built from on these runtimes: a start, a resume or a throw is its `call`; a return, a yield
+# or an unwind is its `return`. The difference is the answer a callback may give. Code that is not
+# production returns DISABLE and is never reported again, where `sys.settrace` asks about it on every
+# call for the rest of the run.
+
+#: The tool ids no conventional tool is assigned. 0, 1, 2 and 5 are the debugger's, coverage's, the
+#: profiler's and the optimizer's, and holding one would turn that tool away.
+_FREE_TOOLS = (3, 4)
+_tool: "int | None" = None
+#: Windows open under `sys.monitoring`, innermost last.
+_monitoring: list = []
+#: The (surface, ignored names) that code was switched off for. Switched off is global per code
+#: location, and code one surface passes by can be production to another, so another surface's
+#: window starts by switching everything back on.
+_switched_off_for: "tuple | None" = None
+
+
+def _claim_tool() -> "int | None":
+    """A tool id for the run, or None — and None observes through `sys.settrace` instead."""
+    global _tool
+    if _tool is None:
+        monitoring = sys.monitoring
+        for tool in _FREE_TOOLS:
+            if monitoring.get_tool(tool) is None:
+                monitoring.use_tool_id(tool, "plumb")
+                events = monitoring.events
+                for event in (events.PY_START, events.PY_RESUME):
+                    monitoring.register_callback(tool, event, _on_call)
+                monitoring.register_callback(tool, events.PY_THROW, _on_throw)
+                for event in (events.PY_RETURN, events.PY_YIELD):
+                    monitoring.register_callback(tool, event, _on_return)
+                monitoring.register_callback(tool, events.PY_UNWIND, _on_unwind)
+                _tool = tool
+                break
+    return _tool
+
+
+def _production_somewhere(code) -> bool:
+    """Is this code production to any open window? Asked **before** which window owns the thread.
+
+    A new thread reports events from inside `threading`'s own bootstrap, before the thread is
+    registered, and asking `current_thread()` there makes a stand-in that no window watches — so the
+    thread was decided *not mine* and its work went unrecorded. `sys.settrace` never sees that code:
+    `threading` installs the hook after registering the thread. Production code always runs later.
+    """
+    return any(not recorder._passes_by(code) for recorder in _monitoring)
+
+
+def _owner():
+    """The open window this thread reports to: the innermost one watching it, as with
+    `sys.settrace`, where an inner window replaces the hook on its own thread and no other."""
+    for recorder in reversed(_monitoring):
+        if not recorder._closed and recorder._mine():
+            return recorder
+    return None
+
+
+def _switch_off(code) -> bool:
+    """May this code's events go for good? Only with one window open, so the one surface deciding is
+    the one every event would be asked of."""
+    return (len(_monitoring) == 1 and _switched_off_for is not None
+            and _monitoring[0]._passes_by(code))
+
+
+def _on_call(code, offset):
+    if _switch_off(code):
+        return sys.monitoring.DISABLE
+    if not _production_somewhere(code):
+        return None
+    recorder = _owner()
+    if recorder is None or recorder._busy or recorder._passes_by(code):
+        return None
+    recorder._enter(code)
+    recorder._note_edge(sys._getframe(1), code)
+    if recorder._is_door(code):
+        opened = recorder._opened()
+        opened[code] = opened.get(code, 0) + 1
+    return None
+
+
+def _on_throw(code, offset, exception):
+    # The same `call` with the exception beside it. A throw cannot be switched off, so whatever
+    # `_on_call` answers is not handed back.
+    _on_call(code, offset)
+
+
+def _leave(code) -> None:
+    if not _production_somewhere(code):
+        return
+    recorder = _owner()
+    if recorder is None or recorder._busy:
+        return
+    # Only a door entered in this window closes one, as only a frame `sys.settrace` was asked about
+    # is handed its return.
+    opened = recorder._opened()
+    if opened.get(code):
+        opened[code] -= 1
+        recorder._here()[0] -= 1
+
+
+def _on_return(code, offset, value):
+    if _switch_off(code) or (len(_monitoring) == 1 and _switched_off_for is not None
+                             and not _monitoring[0]._is_door(code)):
+        return sys.monitoring.DISABLE
+    _leave(code)
+    return None
+
+
+def _on_unwind(code, offset, exception):
+    # An unwind cannot be switched off — the runtime refuses DISABLE for it.
+    _leave(code)
+
+
+def _open_monitoring(recorder: "_Recorder") -> None:
+    _monitoring.append(recorder)
+    _settle()
+    events = sys.monitoring.events
+    sys.monitoring.set_events(_tool, events.PY_START | events.PY_RESUME | events.PY_THROW
+                              | events.PY_RETURN | events.PY_YIELD | events.PY_UNWIND)
+
+
+def _close_monitoring(recorder: "_Recorder") -> None:
+    _monitoring.remove(recorder)
+    if not _monitoring:
+        sys.monitoring.set_events(_tool, 0)
+    _settle()
+
+
+def _settle() -> None:
+    """Switch everything back on whenever what was switched off was decided for another surface."""
+    global _switched_off_for
+    key = None
+    if len(_monitoring) == 1:
+        key = (_monitoring[0].surface, _monitoring[0]._ignore)
+    if _switched_off_for is not None and (key is None or key[0] is not _switched_off_for[0]
+                                          or key[1] != _switched_off_for[1]):
+        sys.monitoring.restart_events()
+        _switched_off_for = None
+    if key is not None and _switched_off_for is None:
+        _switched_off_for = key
 
 
 @contextmanager
