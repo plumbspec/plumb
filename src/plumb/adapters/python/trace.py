@@ -381,9 +381,14 @@ def _propagating(recorder: "_Recorder") -> Iterator[None]:
     Both wrappers are installed for the traced window and removed after, and each defers to what it
     replaced, so a host that has wrapped these itself is left working.
     """
-    import concurrent.futures
+    # The pool's own `submit`, which `map`, `run_in_executor` and every other way into a thread
+    # pool runs (`dev07-1-4-sr5`) — the JVM adapter carries on `ThreadPoolExecutor.execute` for the
+    # same reason. `Executor.submit` is the interface, and the pool overrides it, so carrying there
+    # followed no task at all. A process pool is not this: its task crosses into another process,
+    # and a wrapper would have to be pickled to get there.
+    from concurrent.futures import ThreadPoolExecutor
 
-    started, submitted = threading.Thread.start, concurrent.futures.Executor.submit
+    started, submitted = threading.Thread.start, ThreadPoolExecutor.submit
 
     def start(thread, *args, **kwargs):
         # On the STARTING thread, which is the only side that knows whether a window is open.
@@ -405,11 +410,11 @@ def _propagating(recorder: "_Recorder") -> Iterator[None]:
         finally:
             recorder._depth.pooling = False
 
-    threading.Thread.start, concurrent.futures.Executor.submit = start, submit
+    threading.Thread.start, ThreadPoolExecutor.submit = start, submit
     try:
         yield
     finally:
-        threading.Thread.start, concurrent.futures.Executor.submit = started, submitted
+        threading.Thread.start, ThreadPoolExecutor.submit = started, submitted
 
 
 def _carrying(recorder: "_Recorder", task):
