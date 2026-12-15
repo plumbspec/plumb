@@ -66,7 +66,7 @@ REDUCTIONS = (BEST, WORST)
 STORY_LEXICON = "story"
 
 SCHEMA_MAJOR = 9
-SCHEMA_MINOR = 0
+SCHEMA_MINOR = 1
 #: ``major.minor`` (`dev07-3-1`). A single sequential integer answered *which shape*, never *can you
 #: read it* — so compatibility lived in a changelog and an adapter author could not derive it.
 #: **Minor** is additive and readable by any reader of the same major; **major** is structural and
@@ -119,6 +119,13 @@ _V7_CITATION = _V6_CITATION | {"about", "when"}
 #: the front from one that let itself in at a subsystem door somebody declared for another chapter.
 _V9_CITATION = _V7_CITATION | {"entered_through"}
 CITATION_FIELDS = {7: _V7_CITATION, 8: _V7_CITATION, 9: _V9_CITATION}
+#: What each **minor** adds to its major's citation, keyed ``major -> minor -> fields``. A minor is
+#: additive: a document at ``major.n`` may carry what minors ``1..n`` added and nothing more, and a
+#: reader meeting a minor newer than its own reads what it knows and leaves the rest out.
+#:
+#: 9.1 lets a citation name **the case it ran** (`dev07-3-1-ur15`): one of the inputs the story's
+#: spec keeps, by name. Breadth, never proof — nothing derives a status from it (`dev07-5-1-sr4`).
+MINOR_CITATION_FIELDS = {9: {1: frozenset({"case"})}}
 
 #: A citation cannot be reconstructed without these. The rest carry defaults, so an adapter that
 #: knows nothing about grounding or mutation still emits a valid document (`dev07-5-1`).
@@ -366,6 +373,9 @@ class Citation:
     #: ``None`` is *not reported* and is never read as *none entered* (`dev07-3-3`) — an adapter below
     #: major 9 cannot say, which is weaker than saying no door was used.
     entered_through: tuple[str, ...] | None = None
+    #: Which of the story's cases this test ran, by the name the spec keeps it under (`dev07-3-1-ur15`)
+    #: — `invalid-card-expired`. ``None`` is *not reported*: most tests run no case at all.
+    case: str | None = None
     #: The instrument that made **this** fact (``dev07-3-1``). On the citation rather than on the
     #: document because ``dev07-3-1`` says two facts are comparable only when the same kind of
     #: observer produced them — so a document carrying two adapters' facts under one observer
@@ -500,9 +510,10 @@ class Manifest:
         raw = json.loads(text)
         major = _check_version(raw.get("schema_version"), accept)
         _reject_unknown("manifest", raw, MANIFEST_FIELDS[major], major)
+        minor = _minor(raw.get("schema_version"))
         return cls(
             stories={
-                sid: _story(sid, entry, major)
+                sid: _story(sid, entry, major, minor)
                 for sid, entry in raw.get("stories", {}).items()
             },
             # Absent means *not reported* and is never read as zero: filling it would make an
@@ -581,7 +592,20 @@ def _reject_unknown(where: str, raw: dict, allowed: frozenset[str], version: int
         )
 
 
-def _story(story_id: str, raw: object, version: int) -> Story:
+def _minor(version: object) -> int:
+    """The minor a document claims; 0 for the majors that predate `major.minor`."""
+    return int(version.split(".")[1]) if isinstance(version, str) and "." in version else 0
+
+
+def _citation_fields(version: int, minor: int) -> tuple[frozenset, bool]:
+    """What a citation at ``version.minor`` may carry, and whether its minor is newer than ours."""
+    added = MINOR_CITATION_FIELDS.get(version, {})
+    known = max(added, default=0)
+    allowed = CITATION_FIELDS[version].union(*(f for m, f in added.items() if m <= minor))
+    return allowed, minor > known
+
+
+def _story(story_id: str, raw: object, version: int, minor: int = 0) -> Story:
     if not isinstance(raw, dict):
         raise InvalidManifest(f"{story_id}: a story must be an object, got {type(raw).__name__}")
     _reject_unknown(story_id, raw, STORY_FIELDS[version], version)
@@ -592,7 +616,7 @@ def _story(story_id: str, raw: object, version: int) -> Story:
         aspects=tuple(raw.get("aspects", ())),
         reduce=raw.get("reduce", BEST),
         lexicon=raw.get("lexicon", STORY_LEXICON),
-        citations=tuple(_citation(story_id, c, version)
+        citations=tuple(_citation(story_id, c, version, minor)
                         for c in raw.get("citations", ())),
         mutation=_mutation(story_id, raw.get("mutation")),
     )
@@ -616,10 +640,15 @@ def _mutation(story_id: str, raw: object) -> Mutation | None:
                     survivors=tuple(_survivor(story_id, one) for one in named))
 
 
-def _citation(story_id: str, raw: object, version: int) -> Citation:
+def _citation(story_id: str, raw: object, version: int, minor: int = 0) -> Citation:
     if not isinstance(raw, dict):
         raise InvalidManifest(f"{story_id}: a citation must be an object, got {type(raw).__name__}")
-    _reject_unknown(f"{story_id}: citation", raw, CITATION_FIELDS[version], version)
+    allowed, newer = _citation_fields(version, minor)
+    if newer:
+        # A newer minor of a major this core reads: additive by definition, so what it adds is
+        # left out rather than refused, and everything this core knows is read as usual.
+        raw = {k: v for k, v in raw.items() if k in allowed}
+    _reject_unknown(f"{story_id}: citation", raw, allowed, version)
     missing = [f for f in REQUIRED_CITATION_FIELDS[version] if f not in raw]
     if missing:
         raise InvalidManifest(f"{story_id}: citation is missing required field(s) {missing}")

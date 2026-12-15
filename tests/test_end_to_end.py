@@ -1196,3 +1196,56 @@ def test_a_setting_the_run_cannot_use_is_named_and_the_run_carries_on(
     assert cli.main(["board", root]) == 0
     text = capsys.readouterr().out
     assert "[config.ignored]" in text and named in text, text
+
+
+CITES_CASES = '''
+import pytest
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Case:
+    """The shape goldspec hands a test for each of a story's cases: plumb reads it by shape."""
+    story: str
+    name: str
+
+
+CASES = [Case("APP-1", "valid-two"), Case("APP-1", "invalid-none")]
+
+
+@pytest.mark.proves("APP-1", depth="unit")
+@pytest.mark.parametrize("case", CASES, ids=lambda c: c.name)
+def test_each_case(case):
+    from {pkg}.core import double
+    assert double(2) == 4 if case.name == "valid-two" else True
+
+
+@pytest.mark.proves("APP-1", depth="unit", case="corner-named-by-hand")
+def test_named_by_hand():
+    from {pkg}.core import double
+    assert double(0) == 0
+
+
+@pytest.mark.proves("APP-1", depth="unit")
+def test_no_case():
+    from {pkg}.core import double
+    assert double(1) == 2
+'''
+
+
+@pytest.mark.proves("dev07-3-1", depth="smoke")
+@pytest.mark.proves("dev07-5-1", depth="smoke")
+def test_each_citation_says_which_case_it_ran_and_the_status_ignores_it(monkeypatch, capsys,
+                                                                         tmp_path):
+    """`dev07-3-1-ur15`, `dev07-5-1-sr4` — a test parametrized over a story's cases names each one,
+    by shape and with no goldspec import; a case can be named by hand too; a test running no case
+    says none. The story's status is derived exactly as it would be without them."""
+    payload = board_from(monkeypatch, capsys, project(tmp_path, CITES_CASES))
+    story = payload["stories"]["APP-1"]
+    ran = {c["test"].split("::")[-1]: c["case"] for c in story["evidence"]}
+    assert ran == {"test_each_case[valid-two]": "valid-two",
+                   "test_each_case[invalid-none]": "invalid-none",
+                   "test_named_by_hand": "corner-named-by-hand",
+                   "test_no_case": None}, ran
+    plain = board_from(monkeypatch, capsys, project(tmp_path / "plain", CITES_PASSING))
+    assert story["status"] == plain["stories"]["APP-1"]["status"]

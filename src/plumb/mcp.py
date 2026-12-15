@@ -302,7 +302,8 @@ def _render_story(wanted: str, story: dict) -> str:
     for cited in evidence:
         through = ", ".join(cited.get("entered_through") or []) or "-"
         lines.append(f"  {cited.get('result')} · {cited.get('depth')} · {cited.get('grounding')} · "
-                     f"through {through} · {cited.get('test')}")
+                     f"through {through} · {cited.get('test')}"
+                     + (f" · case {cited['case']}" if cited.get("case") else ""))
     if story.get("mutation"):
         lines.append(f"mutation — {json.dumps(story['mutation'], ensure_ascii=False)}")
     return "\n".join(lines)

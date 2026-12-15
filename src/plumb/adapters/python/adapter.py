@@ -119,8 +119,8 @@ class PlumbAdapter:
     #: marker names seen on cited-looking tests that were not ours, so an empty board can say
     #: *why* it is empty instead of leaving the reader to guess
     foreign: set = field(default_factory=set)
-    #: node id -> the (story, depth, ref) triples that test claims
-    claims: dict[str, list[tuple[str, str, str | None]]] = field(default_factory=dict)
+    #: node id -> the (story, depth, ref, about, case) that test claims
+    claims: dict[str, list[tuple]] = field(default_factory=dict)
     #: node id -> normalized runner result
     outcomes: dict[str, str] = field(default_factory=dict)
     #: node id -> the grounding fact derived from its trace
@@ -154,7 +154,8 @@ class PlumbAdapter:
             "markers",
             f"{self.marker}(id, ..., depth, ref): cite the stories this test proves, at a depth — "
             f'e.g. @pytest.mark.{self.marker}("APP-1", depth="unit"). `ref` is optional and is '
-            "your own external key, which Plumb carries and never parses",
+            "your own external key, which Plumb carries and never parses. `case` names which of "
+            "the story's cases the test ran, where no parameter already says",
         )
         config.addinivalue_line(
             "markers",
@@ -249,11 +250,15 @@ class PlumbAdapter:
                     # Which of the subject's aspects this citation is about (`dev07-3-1`). Absent is
                     # the ordinary case and means the subject has one — every story ever written.
                     about = mark.kwargs.get("about")
+                    # Which of the story's cases this test ran (`dev07-3-1-ur15`): named by hand, or
+                    # read off the parameter a test was handed for it.
+                    case = mark.kwargs.get("case")
                 # EVERY id, not just the first. A project writing several per marker was having
                 # all but one silently discarded, which reads on the board exactly like a story
                 # nobody ever claimed — the one failure this tool exists to prevent.
                     for story in mark.args:
-                        self.claims.setdefault(item.nodeid, []).append((story, depth, ref, about))
+                        self.claims.setdefault(item.nodeid, []).append(
+                            (story, depth, ref, about, case or _case_for(item, story)))
             self.foreign.update(
                 mark.name for mark in item.own_markers
                 if mark.name not in (self.marker, INFORMS)
@@ -283,9 +288,9 @@ class PlumbAdapter:
             # A test that never reached its body has no trace, so its fact is `not-checked`
             # rather than a guess about what it would have touched.
             grounding = self.grounding.get(node, NOT_CHECKED)
-            for story, depth, ref, about in claims:
+            for story, depth, ref, about, case in claims:
                 stories.setdefault(story, []).append(
-                    Citation(test=node, depth=depth, result=result, about=about,
+                    Citation(test=node, depth=depth, result=result, about=about, case=case,
                              # Stamped once per run, not per citation: every fact in one run was
                              # measured by one run, and re-reading the clock would make facts from
                              # a single observation disagree about when it happened.
@@ -429,3 +434,17 @@ def collect(args: list[str] | None = None,
     # runner's `[100%]` and the summary arrives after the mutation pass it preceded.
     sys.stdout.flush()
     return fill(manifest, adapter.wired, adapter.surface, mutation or OptIn(), report=report)
+
+
+def _case_for(item, story: str) -> str | None:
+    """The case a parametrized test was handed for ``story``, read by its shape (`dev07-3-1-ur15`).
+
+    A value carrying ``story`` and ``name`` — what goldspec's ``story_cases`` hands a test — is a
+    case, and is that story's when its ``story`` says so. Read by shape so the adapter imports
+    nothing of the method's, and a project keeping its cases some other way can hand the same.
+    """
+    params = getattr(getattr(item, "callspec", None), "params", {})
+    for value in params.values():
+        if getattr(value, "story", None) == story and isinstance(getattr(value, "name", None), str):
+            return value.name
+    return None

@@ -185,9 +185,10 @@ def test_an_unknown_story_field_is_refused_rather_than_silently_dropped():
 def test_the_version_table_and_the_code_cannot_drift_apart():
     """Each version's entry is the whole truth about that shape, so the newest entry must match
     what the dataclasses actually carry. If they diverge, every refusal message is wrong."""
-    from plumb.core.manifest import CITATION_FIELDS, STORY_FIELDS
+    from plumb.core.manifest import CITATION_FIELDS, MINOR_CITATION_FIELDS, STORY_FIELDS
 
-    assert CITATION_FIELDS[SCHEMA_MAJOR] == set(Citation.__dataclass_fields__)
+    newest = CITATION_FIELDS[SCHEMA_MAJOR].union(*MINOR_CITATION_FIELDS.get(SCHEMA_MAJOR, {}).values())
+    assert newest == set(Citation.__dataclass_fields__)
     assert STORY_FIELDS[SCHEMA_MAJOR] == set(Story.__dataclass_fields__)
     assert set(STORY_FIELDS) == set(CITATION_FIELDS) == PARSEABLE_VERSIONS, \
         "a shape cannot be described and left unparseable, or parsed and left undescribed"
@@ -476,3 +477,40 @@ def test_both_shipped_adapters_stamp_a_measurement_time():
 
     assert "measuredAt" in java and "Instant.now()" in java, "the Java adapter stamps a time"
     assert "measured_at" in python and "datetime.now" in python, "and so does the Python one"
+
+
+# -- 9.1: the first minor, and what a minor promises (`dev07-3-1-ur15`) ---------------------------
+
+def _one(version: str, **citation) -> str:
+    return json.dumps({"schema_version": version, "stories": {"S": {"citations": [
+        {"test": "t::a[valid-one-card]", "depth": "unit", "result": "passed", **citation}]}}})
+
+
+@pytest.mark.proves("dev07-3-1", depth="component")
+def test_a_citation_names_the_case_it_ran():
+    """`dev07-3-1-ur15` — beside the story it proves, the case whose input its result is for."""
+    read = Manifest.from_json(_one("9.1", case="valid-one-card")).stories["S"].citations[0]
+    assert read.case == "valid-one-card"
+    assert Manifest.from_json(_one("9.1")).stories["S"].citations[0].case is None
+
+
+@pytest.mark.proves("dev07-3-2", depth="component")
+def test_a_minor_adds_fields_only_from_its_own_number_up():
+    """Within a declared version the field set is fixed: a document claiming 9.0 and carrying
+    `case` changed shape without changing its number, and is refused as before."""
+    with pytest.raises(InvalidManifest, match="case"):
+        Manifest.from_json(_one("9.0", case="valid-one-card"))
+
+
+@pytest.mark.proves("dev07-3-2", depth="component")
+def test_a_newer_minor_of_a_known_major_is_read_and_its_new_fields_left_out():
+    """A minor is additive, so a reader of the same major reads a newer one: what it adds this
+    reader cannot use, and leaving it out loses nothing the reader could have derived from."""
+    read = Manifest.from_json(_one("9.7", case="valid-one-card", tomorrow="x"))
+    assert read.stories["S"].citations[0].case == "valid-one-card"
+
+
+def test_this_core_writes_the_minor_it_reads():
+    assert SCHEMA_VERSION == "9.1"
+    written = json.loads(Manifest(stories={}).to_json())
+    assert written["schema_version"] == "9.1"

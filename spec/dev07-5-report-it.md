@@ -67,9 +67,10 @@ flowchart TD
     claim
   * dev07-5-1-sr3 - the scope filter is a prefix match over ids the run observed; a mistyped
     scope reports an empty view rather than a refusal, and says that no observed id matched it
-  * dev07-5-1-sr4 - a story whose spec keeps cases shows each one as run by a passing test, run by
-    a failing one, or run by none; a case no test ran is named and changes nothing in the story's
-    status, because a case is the spec's statement of what to check and not evidence that it holds
+  * dev07-5-1-sr4 - a story's evidence shows each case its tests ran, with the result each ran to;
+    which cases the spec keeps is the spec's to count and never the board's, because the tool reads
+    no spec, and a case changes nothing in the story's status, because how many inputs were tried
+    is breadth and what the story derives is proof
 
 #### Non-Functional Requirements
   * dev07-5-1-nfr1 - the board is evidence a person acts on; it renders no opinion
