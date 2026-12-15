@@ -355,8 +355,9 @@ two tools.
 The installer ships Plumb as a single file — a Python **zipapp**, which is viable because the core
 has no dependencies. The Java adapter's jar rides inside it, so one download covers both languages
 and you never compile an adapter or clone this repository. Nothing is added to your project's
-dependencies. It carries no modules, so `plumb series` is not in it; `pip install plumbspec` has that
-and not the Java adapter. [installing.md](installing.md#which-to-choose) has the choice, what the
+dependencies. It carries the series module and plumbspec's support module, so `plumb series`,
+`plumb support` and `plumb account` are in it; `pip install plumbspec` has the series module and not
+the Java adapter. [installing.md](installing.md#which-to-choose) has the choice, what the
 installer verifies, and how to pin a version.
 
 Two consequences worth knowing before you adopt:

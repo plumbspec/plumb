@@ -42,10 +42,10 @@ The installer tells you if the directory it used is not on your `PATH`.
 An install made through a channel also leaves a small marker beside them, `.plumb-install`, naming
 the channel — it is what lets `plumb --version` say which one you are on.
 
-**What the single file does not carry: modules.** Modules — `plumb series` is the first — are found
-through installed package metadata, and the zipapp carries none of its own — run against an
-interpreter with nothing installed into it, it mounts no modules: `plumb series` is absent rather than broken, and `plumb modules`
-says what is mounted. If you want the series commands, install the package instead.
+**The single file carries two modules.** The series module gives `plumb series`, and plumbspec's
+support module gives `plumb support` and `plumb account`. Each is packed with its own package
+metadata, so it is found inside the file exactly as an installed module is found. `plumb modules`
+says what is mounted.
 
 ### With pip
 

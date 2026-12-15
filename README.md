@@ -48,10 +48,11 @@ has the whole recipe, and [Configuration](docs/configuration.md) lists every `pl
 Context Protocol — [Connecting an agent](docs/connecting-an-agent.md).
 
 The installer gives you one file with both language adapters inside it — no package index, no
-account. It mounts no modules, so `plumb series show|push|pull` is absent from it, though
-`plumb board --series FILE --push` still records a history and sends it. `pip install plumbspec`
-has the `series` commands and the `plumb-series-holder`, and not the Java adapter. A Java project
-wants the installer; a Python project that will read its history back wants pip. Needs
+account. It carries two modules: the series module, for `plumb series show|push|pull`, and
+plumbspec's support module, for `plumb support` and `plumb account`. `pip install plumbspec` has the
+`series` commands and the `plumb-series-holder`, and not the Java adapter or the support module. A
+Java project wants the installer; a Python project that will read its history back can take
+either. Needs
 **Python 3.9+** on the machine — the same one your tests run under, so a Python project needs one interpreter and
 not two. A Java project needs **Java 8+** for its own tests and a Python anywhere for Plumb, where
 nothing else about the build changes. The whole of it is a table in
