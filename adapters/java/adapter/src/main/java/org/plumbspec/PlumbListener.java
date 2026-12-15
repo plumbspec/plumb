@@ -61,6 +61,15 @@ public final class PlumbListener implements TestExecutionListener {
         manifest.observed(0);
     }
 
+    /** A row of a parametrized test, or any dynamic test, exists only once the run reaches it, so
+     *  the plan's count never held it. Counted here, as JUnit registers it, so the position ends at
+     *  the total instead of past it — a run that reads "13 of 11" reads as a miscount, and one
+     *  stuck below its total reads as a stall. */
+    @Override
+    public void dynamicTestRegistered(TestIdentifier id) {
+        if (id.isTest()) discovered++;
+    }
+
     @Override
     public void executionStarted(TestIdentifier id) {
         // Opens the window (`dev07-1-4`). Cleared rather than merely read, so what a test sees is its
@@ -225,7 +234,7 @@ public final class PlumbListener implements TestExecutionListener {
                     id.getUniqueId(), cited.depth(), result, grounding,
                     cited.ref().isEmpty() ? null : cited.ref(),
                     // A story has one aspect, so @Proves names none (`dev07-3-1`, `dec1-17`).
-                    null, measuredAt));
+                    null, measuredAt, caseOf(id)));
         }
         for (Informs informed : citationsOn(id, Informs.class)) {
             manifest.add(informed.value(), new Manifest.Citation(
@@ -233,8 +242,25 @@ public final class PlumbListener implements TestExecutionListener {
                     // nothing could lose, which is `dec1-3`'s prohibition wearing a new name.
                     id.getUniqueId(), "", result, grounding,
                     informed.ref().isEmpty() ? null : informed.ref(),
-                    informed.about().isEmpty() ? null : informed.about(), measuredAt));
+                    informed.about().isEmpty() ? null : informed.about(), measuredAt,
+                    caseOf(id)));
         }
+    }
+
+    /** A case's name: a kind, a hyphen, and what it shows (`dev07-3-1-sr4`). */
+    private static final java.util.regex.Pattern CASE = java.util.regex.Pattern.compile(
+            "(?<![\\w-])(?:valid|invalid|corner)-[A-Za-z0-9][A-Za-z0-9_-]*");
+
+    /** Which of the story's cases one row of a parametrized test ran (`dev07-3-1-sr4`).
+     *
+     *  JUnit hands a listener the row's name and never its arguments, so the case is read where
+     *  JUnit puts it: the first argument in the row's display name that is named for a kind —
+     *  {@code [1] valid-two} by default, {@code valid-two} under {@code name = "{0}"}. A test that is
+     *  not one row of a template ran no case, whatever its name says. */
+    static String caseOf(TestIdentifier id) {
+        if (!id.getUniqueId().contains("[test-template-invocation:")) return null;
+        java.util.regex.Matcher named = CASE.matcher(id.getDisplayName());
+        return named.find() ? named.group() : null;
     }
 
     /** The citations of one kind a test declares, class-level ones included. */

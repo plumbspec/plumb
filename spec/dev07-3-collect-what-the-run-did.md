@@ -88,14 +88,15 @@ flowchart TD
     nothing beyond it, because that is the only part the project's runtime has to satisfy
   * dev07-3-1-sr3 - a capability the floor cannot carry is declared unavailable at that floor,
     and the rest of the adapter runs
+  * dev07-3-1-sr4 - a case is read where the runner puts it: off the parameter a test was handed,
+    where the observer sees parameters; and where a runner hands over only names, off the name it
+    gives one row of a parametrized test, as the first argument there named for a case's kind
 
 #### Non-Functional Requirements
   * dev07-3-1-nfr1 - the adapter records facts and stamps no verdict, so it can neither grant
     nor revoke *done* — writing an adapter is not a position of trust
 
 #### Unknowns
-  * dev07-3-1-u1 - how a test names the case it ran is per language, as a citation's other facts
-    are, and is undecided for each adapter
 
 
 ---

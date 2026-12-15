@@ -81,7 +81,7 @@ namespace PlumbSpec
             foreach (var claim in Citations.On(test.Source, test.FullyQualifiedName))
                 manifest.Add(claim.Id, new Manifest.Citation(
                     name, claim.Depth, result, grounding, claim.Ref, claim.About, measuredAt,
-                    read?.EnteredThroughAll(), read?.Outside));
+                    read?.EnteredThroughAll(), read?.Outside, CaseOf(name)));
         }
 
         public void TestSessionEnd(TestSessionEndArgs testSessionEndArgs)
@@ -183,6 +183,25 @@ namespace PlumbSpec
         /// name; NUnit puts it in the name itself. Keyed by the method alone, a failing row would
         /// hide behind a passing one.
         /// </summary>
+        /// <summary>A case's name: a kind, a hyphen, and what it shows (dev07-3-1-sr4).</summary>
+        private static readonly System.Text.RegularExpressions.Regex CaseName =
+            new System.Text.RegularExpressions.Regex(
+                @"(?<![\w-])(?:valid|invalid|corner)-[A-Za-z0-9][A-Za-z0-9_-]*");
+
+        /// <summary>
+        /// Which of the story's cases one row of a theory or data-driven test ran (dev07-3-1-sr4).
+        /// VSTest hands a collector the row's name and never its arguments, so the case is read
+        /// where the runner puts it: the first argument in the row named for a kind. A test with
+        /// no row ran no case, whatever its method is called.
+        /// </summary>
+        internal static string? CaseOf(string name)
+        {
+            var row = name.IndexOf('(');
+            if (row < 0) return null;
+            var found = CaseName.Match(name.Substring(row));
+            return found.Success ? found.Value : null;
+        }
+
         internal static string NameOf(TestCase test)
         {
             var name = test.FullyQualifiedName;

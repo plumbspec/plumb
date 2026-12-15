@@ -175,6 +175,19 @@ def test_each_row_of_a_theory_is_its_own_citation(board):
 
 @needs_dotnet
 @pytest.mark.proves("dev07-3-1", depth="unit")
+def test_each_row_names_the_case_it_ran(board):
+    """`dev07-3-1-sr4` — VSTest hands the collector a row's name and never its arguments, so a row
+    of a theory names its case through that name; a test that is no row names none."""
+    written = _written(board)
+    assert written["schema_version"] == "9.1"
+    assert sorted(c["case"] for c in written["stories"]["CM-108"]["citations"]) == [
+        "invalid-negative", "valid-two"]
+    assert all(c["case"] is None for sid, s in written["stories"].items() if sid != "CM-108"
+               for c in s["citations"]), "a test that is not a row of a theory ran no case"
+
+
+@needs_dotnet
+@pytest.mark.proves("dev07-3-1", depth="unit")
 def test_the_facts_name_the_runtime_and_the_instrument_that_made_them(board):
     """Provenance on every citation (`dev07-3-1`). The runtime is the floor's, because the sample
     targets `net6.0`, and the mechanism names the probes, because they made the facts."""
@@ -225,6 +238,9 @@ EXPECTED = {
     "Sample.Tests.SampleSpecTests.Regressed": "untouched",
     "Sample.Tests.SampleSpecTests.DoublesEveryRow(n: 2, doubled: 4)": "ungrounded",
     "Sample.Tests.SampleSpecTests.DoublesEveryRow(n: 3, doubled: 7)": "ungrounded",
+    # A case per row (`dev07-3-1-sr4`), calling the work directly rather than through the door.
+    'Sample.Tests.SampleSpecTests.EachCase(kase: "invalid-negative")': "ungrounded",
+    'Sample.Tests.SampleSpecTests.EachCase(kase: "valid-two")': "ungrounded",
     "Sample.Tests.ClassCitedTests.First": "untouched",
     "Sample.Tests.ClassCitedTests.Second": "untouched",
     "Sample.Tests.UncitedTests.CitesNothingAndTouchesNothing": "untouched",

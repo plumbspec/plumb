@@ -251,6 +251,14 @@ def test_the_jvm_adapter_runs_a_suite_and_reports_what_it_watched(tmp_path):
         "nothing read `dispatched`, so the hand-off breakpoints are not firing — the one fact this "
         "adapter exists to observe from outside the process (`dev07-1-4`)")
 
+    # `dev07-3-1-sr4`: JUnit hands the listener a row's name and never its argument, so each row of
+    # the sample's parametrized test names its case through that name, and nothing else does.
+    assert written["schema_version"] == "9.1"
+    assert sorted(c["case"] for c in written["stories"]["APP-6"]["citations"]) == [
+        "invalid-negative", "valid-two"]
+    assert all(c["case"] is None for sid, s in written["stories"].items() if sid != "APP-6"
+               for c in s["citations"]), "a test that is not a row of a template ran no case"
+
     mechanisms = {(c.get("observer") or {}).get("mechanism")
                   for s in written["stories"].values() for c in s["citations"]}
     assert any("probes" in (m or "") for m in mechanisms), \
@@ -397,6 +405,7 @@ def test_the_reference_project_boards_the_way_it_is_built_to(mutated):
         "APP-3": "unproven",                      # drives production reaching no entry point
         "APP-4": "proven",                        # structural: inspects, runs nothing
         "APP-5": "proven",                        # drives the entry point without checking it
+        "APP-6": "proven",                        # one row per case, each through the entry point
         "CM-101": "unproven",
         # Declared structural, and its test asserts `"plumb".length() == 5` — it reads the
         # artifact no more than it runs it. It was PROVEN here until the JVM adapter learned to

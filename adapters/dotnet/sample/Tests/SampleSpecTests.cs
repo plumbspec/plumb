@@ -31,6 +31,15 @@ namespace Sample.Tests
         [InlineData(3, 7)]
         [Proves("CM-107", "unit")]
         public void DoublesEveryRow(int n, int doubled) => Assert.Equal(doubled, App.Work(n));
+
+        /// <summary>One story's cases, one row each (dev07-3-1-ur15). VSTest names each row by its
+        /// arguments, and the collector reads the case off that name.</summary>
+        [Theory]
+        [InlineData("valid-two")]
+        [InlineData("invalid-negative")]
+        [Proves("CM-108", "unit")]
+        public void EachCase(string kase) =>
+            Assert.Equal(kase.StartsWith("valid") ? 4 : -2, App.Work(kase.StartsWith("valid") ? 2 : -1));
     }
 
     /// <summary>A citation on the class is a citation on every test it holds.</summary>

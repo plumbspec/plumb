@@ -303,6 +303,13 @@ keeps it under (`invalid-card-expired`). Name it where your runner hands a test 
 It is breadth, shown beside the proof, and no status is derived from it. `null` means none named,
 which is every test that runs no case.
 
+Read it where your runner puts it. The Python adapter reads it off the parameter a test was handed
+(anything with `story` and `name`, as goldspec's `story_cases` gives), or `proves(..., case=…)`.
+JUnit and VSTest hand an observer a row's **name** and never its arguments, so the Java and .NET
+adapters read it off that name: the first argument in one row of a parametrized test named for a
+kind. `@ParameterizedTest(name = "{0}")` over `"valid-two"`, or `[InlineData("valid-two")]`, is a
+row that ran `valid-two`.
+
 **Stay within one major of the latest — that is the recommendation, and the window a run accepts.**
 Below it a run refuses and says how to come forward.
 
