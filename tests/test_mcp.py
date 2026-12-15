@@ -284,3 +284,143 @@ def test_calls_sent_before_the_last_is_answered_run_in_the_order_sent():
     writer = io.BytesIO()
     mcp.serve(tools, reader, writer, name="t", version="0", instructions="")
     assert ran == [0, *range(1, 41)], ran
+
+
+# ----------------------------------------------------------------------------------------------
+# The folder the client has open (`dev00-1-6-ur5`)
+
+
+def _where(arguments):
+    return os.getcwd(), False
+
+
+def _where_tools():
+    from plumb import mcp
+
+    return [mcp.Tool("where", "where", "", {}, [], _where)]
+
+
+def _served(*messages, marker="plumb.toml") -> list[dict]:
+    """Everything the server writes for ``messages``, in order: answers and its own requests."""
+    from plumb import mcp
+
+    reader = io.BytesIO("".join(json.dumps(m) + "\n" for m in messages).encode())
+    writer = io.BytesIO()
+    mcp.serve(_where_tools(), reader, writer, name="t", version="0", instructions="",
+              marker=marker)
+    return [json.loads(line) for line in writer.getvalue().decode().splitlines()]
+
+
+def _initialize(roots=True):
+    capabilities = {"roots": {"listChanged": True}} if roots else {}
+    return [{"jsonrpc": "2.0", "id": "i", "method": "initialize",
+             "params": {"protocolVersion": LEGACY, "capabilities": capabilities,
+                        "clientInfo": {"name": "a-client", "version": "1"}}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"}]
+
+
+def _call(rid, name="where", arguments=None, **params):
+    return {"jsonrpc": "2.0", "id": rid, "method": "tools/call",
+            "params": {"name": name, "arguments": arguments or {}, **params}}
+
+
+def _roots(rid, *folders):
+    """The client's answer to the server's ``rid``-th `roots/list`, ids as the server numbers them."""
+    return {"jsonrpc": "2.0", "id": f"roots-{rid}",
+            "result": {"roots": [{"uri": Path(f).as_uri(), "name": Path(f).name} for f in folders]}}
+
+
+def _answer(sent, rid):
+    return next(m for m in sent if m.get("id") == rid and "result" in m)
+
+
+@pytest.mark.proves("dev00-1-6", depth="unit")
+def test_a_handshake_client_that_declares_roots_is_served_its_open_folder(tmp_path):
+    """`dev00-1-6-sr6`: asked for when a call needs it, held while nothing changes, and asked for
+    again after the client says the roots changed — a call sent after the change sees it."""
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir(), second.mkdir()
+    sent = _served(*_initialize(),
+                   _call(1), _roots(1, first),
+                   _call(2),
+                   {"jsonrpc": "2.0", "method": "notifications/roots/list_changed"},
+                   _call(3), _roots(2, second))
+    asked = [m for m in sent if m.get("method") == "roots/list"]
+    assert [m["id"] for m in asked] == ["roots-1", "roots-2"], sent
+    assert _text(_answer(sent, 1)) == str(first)
+    assert _text(_answer(sent, 2)) == str(first), "nothing changed, so nothing was asked again"
+    assert _text(_answer(sent, 3)) == str(second)
+    assert os.getcwd() != str(second), "the server's own folder is put back after the call"
+
+
+@pytest.mark.proves("dev00-1-6", depth="unit")
+def test_a_current_revision_client_is_asked_for_its_roots_inside_the_call(tmp_path):
+    """`dev00-1-6-sr6`: the current revision has no server-sent request; the call is answered as
+    needing input, naming `roots/list`, and the client's retry carries the roots."""
+    folder = tmp_path / "open"
+    folder.mkdir()
+    declares = {"_meta": {**_meta()["_meta"],
+                          "io.modelcontextprotocol/clientCapabilities": {"roots": {}}}}
+    sent = _served(_call(1, **declares),
+                   _call(2, **declares, inputResponses={
+                       "roots": {"roots": [{"uri": folder.as_uri()}]}}))
+    needs = _answer(sent, 1)["result"]
+    assert needs["resultType"] == "input_required", needs
+    assert needs["inputRequests"] == {"roots": {"method": "roots/list"}}
+    done = _answer(sent, 2)
+    assert done["result"]["resultType"] == "complete" and _text(done) == str(folder)
+
+
+@pytest.mark.proves("dev00-1-6", depth="unit")
+def test_among_several_roots_the_one_holding_the_project_is_served_and_named(tmp_path):
+    """`dev00-1-6-sr7`: the first root holding `plumb.toml`, or the first when none does; either
+    way the result says which folder it served and why."""
+    docs, app, other = tmp_path / "docs", tmp_path / "app", tmp_path / "other"
+    for folder in (docs, app, other):
+        folder.mkdir()
+    (app / "plumb.toml").write_text("")
+    sent = _served(*_initialize(), _call(1), _roots(1, docs, app, other))
+    told = _text(_answer(sent, 1)).splitlines()
+    assert told[-1] == str(app), told
+    assert str(app) in told[0] and "plumb.toml" in told[0] and "3" in told[0], told
+
+    (app / "plumb.toml").unlink()
+    sent = _served(*_initialize(), _call(1), _roots(1, docs, app, other))
+    told = _text(_answer(sent, 1)).splitlines()
+    assert told[-1] == str(docs) and str(docs) in told[0] and "plumb.toml" in told[0], told
+
+
+@pytest.mark.proves("dev00-1-6", depth="unit")
+def test_a_client_that_names_no_folder_is_served_the_one_the_server_started_in(tmp_path, monkeypatch):
+    """`dev00-1-6-sr6`: no roots declared, roots refused, an empty list, or a client gone before it
+    answered — each serves the folder the server was started in, as before roots were asked."""
+    monkeypatch.chdir(tmp_path)
+    here = str(tmp_path)
+    no_roots = _served(*_initialize(roots=False), _call(1))
+    assert not [m for m in no_roots if m.get("method") == "roots/list"], "nothing undeclared is asked"
+    assert _text(_answer(no_roots, 1)) == here
+    refused = _served(*_initialize(), _call(1),
+                      {"jsonrpc": "2.0", "id": "roots-1",
+                       "error": {"code": -32601, "message": "Method not found"}})
+    assert _text(_answer(refused, 1)) == here
+    assert _text(_answer(_served(*_initialize(), _call(1), _roots(1)), 1)) == here
+    assert _text(_answer(_served(*_initialize(), _call(1)), 1)) == here, "the client closed"
+    modern = _served(_call(1, **_meta()))
+    assert _answer(modern, 1)["result"]["resultType"] == "complete", "no roots declared, none asked"
+
+
+@pytest.mark.proves("dev00-1-6", depth="wiring")
+def test_the_board_is_of_the_folder_the_client_has_open_wherever_the_server_started(
+        monkeypatch, tmp_path):
+    """`dev00-1-6-ur5`: a client that starts its servers with no project folder still has its
+    project boarded, and no path was typed for it."""
+    root = project(tmp_path / "open", COUNTED)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.syspath_prepend(root + "/src")
+    monkeypatch.chdir(elsewhere)
+    answers = _serve(monkeypatch, *_initialize(),
+                     _call(1, "board"), _roots(1, root))
+    assert answers[1]["result"]["isError"] is False, _text(answers[1])
+    assert "APP-1" in _text(answers[1])
+    assert (Path(root) / "ran.txt").read_text() == "x"

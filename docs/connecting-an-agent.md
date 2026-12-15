@@ -30,8 +30,15 @@ Most clients take that as a command and an argument list, in a JSON file shaped 
       }
     }
 
-Start the client in the project's directory, or pass `project` on each call. That is the whole
-setup: `plumb mcp` ships inside the artifact you installed, opens no port, and needs nothing beyond
+**Plumb boards the folder your client has open**, so you type no path:
+
+- A client that shares its open folders (the protocol calls them roots) is asked for them, and asked
+  again when you open another.
+- With several folders open, Plumb boards the first one holding `plumb.toml` (or the first, if none
+  does) and its answer starts with a line naming that folder.
+- A client that shares no folders gets the folder it started Plumb in.
+
+That is the whole setup: `plumb mcp` ships inside the artifact you installed, opens no port, and needs nothing beyond
 the Python Plumb already runs on.
 
 ## The tools it gets

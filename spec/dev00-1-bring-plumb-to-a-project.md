@@ -295,6 +295,8 @@ flowchart TD
     and one story's evidence, one test or one finding when it is asked for
   * dev00-1-6-ur4 - connecting an agent installs nothing beyond the tool, and sends nothing anywhere
     the command line would not, as dev07-6-2-1-2 asks
+  * dev00-1-6-ur5 - the agent is served the folder its client has open, so no path is typed to
+    connect it or to call a tool, as plumb-ops' ins5-ur1 asks
 
 #### System Requirements
   * dev00-1-6-sr1 - the tool serves its verbs over the protocol's stdio transport, from a process the
@@ -307,6 +309,14 @@ flowchart TD
     does (dev00-1-4)
   * dev00-1-6-sr5 - a call that cannot run is answered as a result naming why and the repair, as
     dev00-1-1-ur07 asks, never as a protocol error a model cannot read
+  * dev00-1-6-sr6 - the open folder is the client's roots, asked for over the protocol: a
+    handshake-era client that declares roots is sent `roots/list` when a call needs the folder,
+    and asked again after it says they changed; a current-revision client that declares roots is
+    asked inside the call, as that revision's multi-round-trip requests are; a client that names
+    no folder is served the one the server was started in
+  * dev00-1-6-sr7 - each call runs in the folder served, so a path given as an argument is read
+    from there; among several roots the first holding `plumb.toml` is served, or the first when
+    none holds it, and the result says which and why
 
 #### Non-Functional Requirements
   * dev00-1-6-nfr1 - a tool costs what its command costs; the board takes as long as the suite does,
@@ -315,6 +325,9 @@ flowchart TD
 #### Unknowns
   * dev00-1-6-u2 - whether a client's limit on how long a tool may run fits a long suite differs
     per client and is unchecked
+  * dev00-1-6-u3 - the current revision deprecates roots and keeps them for at least twelve
+    months; the replacements it names are a path in an argument or in the server's configuration,
+    both typed, so what serves the open folder after that window is unknown
 
 **Decision `dev00-1-D1` — an agent's tools are the board and one story, a set a small local model
 holds.** Settled against small tool-calling models under a local client: from four billion
