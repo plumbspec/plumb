@@ -312,11 +312,14 @@ flowchart TD
     and no second run is made to serve the agent
 
 #### Unknowns
-  * dev00-1-6-u1 - which tools a small local model calls reliably, and how many it can hold at once,
-    is unmeasured; the set is to be settled against a small tool-calling model under a local
-    client, not on a large hosted one
   * dev00-1-6-u2 - whether a client's limit on how long a tool may run fits a long suite differs
     per client and is unchecked
+
+**Decision `dev00-1-D1` — an agent's tools are the board and one story, a set a small local model
+holds.** Settled against small tool-calling models under a local client: from four billion
+parameters up they call both reliably, read the summary, ask for one story and act on its next line.
+What bounds such a model is the context the whole loop needs, not the tools: writing a step, gating
+it, building it and proving it does not fit in 8k tokens and does fit in 16k.
 
 ---
 
