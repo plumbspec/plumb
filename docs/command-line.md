@@ -407,9 +407,9 @@ tool without a line of the core changing.
 
 One consequence worth knowing before it surprises you: **a module is discoverable only where its
 distribution is installed**, because modules are found through installed package metadata.
-`pip install plumbspec` has it. A source checkout on `PYTHONPATH` with no install, or a zipapp run
-against an interpreter nothing was installed into, sees no modules at all — and `plumb series` is
-simply absent rather than broken. `plumb modules` says which are mounted.
+`pip install plumbspec` has it, and the installer's single file packs it with its metadata. A source
+checkout on `PYTHONPATH` with no install sees no modules at all, and `plumb series` is simply absent
+rather than broken. `plumb modules` says which are mounted.
 
 The run history a manifest deliberately is not. A manifest is unlinked before every run so a stale
 one can never answer for a failed one — which is right, and means *when did this break*, *which test
