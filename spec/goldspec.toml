@@ -17,7 +17,6 @@
 # its steps, named for that step so a file name says where it sits (`dev07-6-2-1-…` expands the
 # step `dev07-6-2-1`). One sigil, because there is one tree.
 namespace = "dev"
-flow_dir  = "diagrams"
 # Every flow chapter's name carries its sigil and a hyphen; `legend.md` — the shared mermaid
 # legend, not a flow — is the one file the pattern deliberately misses.
 flow_glob = "*-*.md"
