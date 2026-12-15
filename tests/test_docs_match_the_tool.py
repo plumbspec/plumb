@@ -441,6 +441,13 @@ def test_every_command_the_tool_prints_is_a_command_the_tool_has():
     import re
 
     real = {path.split()[0] for path in subcommands()}
+    # A verb a support module provides is one the tool has wherever that module is installed, and
+    # the core still has to name it: the enrol command is what its README and entry module point at
+    # (`dev00-1-1-ur09`). Accepted only where the reference page says so, in the synopsis.
+    provided = set(re.findall(r"^\s+plumb (\w+)\s+….*only when a support module is installed$",
+                              (DOCS / "command-line.md").read_text(encoding="utf-8"), re.M))
+    assert {"support", "account"} <= provided, provided
+    real |= provided
     stale = {}
     for source in sorted((Path(__file__).resolve().parent.parent / "src").rglob("*.py")):
         for found in re.finditer(r"plumb(?:-series-holder)?[ ]+([a-z][a-z-]{2,})",

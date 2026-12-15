@@ -1,104 +1,11 @@
-"""The account is an address (D50): a person opens one by mail and redeems the link for a
-credential, and the install holds no key of its own."""
+"""What the core keeps of the account once the verb is the support module's (`dev08-1-5-sr2`):
+the pointer to the services, the enrolment file and its one writer, and no identity of its own.
+The verb itself, `plumb account`, is the module's, and so are its tests."""
 
 import importlib.util
 import json
 
 import pytest
-
-
-class _Answer:
-    def __init__(self, said):
-        self._said = json.dumps(said).encode()
-
-    def read(self):
-        return self._said
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        return False
-
-
-def test_opening_an_account_hands_over_an_address_and_nothing_else(monkeypatch, capsys):
-    """No root to make first and nothing signed: the body is the address, and the service mails
-    the link that proves it."""
-    from plumb import cli
-
-    sent = []
-
-    def answer(request, timeout=None):
-        sent.append(request)
-        return _Answer({"state": "pending", "expires_at": "soon"})
-
-    monkeypatch.setattr("urllib.request.urlopen", answer)
-
-    assert cli.main(["account", "open", "--email", "someone@example.org",
-                     "--endpoint", "https://support.example.invalid/"]) == 0
-
-    [request] = sent
-    assert request.full_url == "https://support.example.invalid/account"
-    assert json.loads(request.data) == {"email": "someone@example.org"}
-    headers = {name.lower() for name in request.headers}
-    assert not {"plumb-signature", "plumb-key", "plumb-timestamp"} & headers, (
-        "an address is the whole of what opening an account presents")
-    assert "redeem" in capsys.readouterr().out
-
-
-@pytest.mark.proves("dev07-6-2-1-1", depth="component")
-def test_opening_an_account_needs_only_the_address(monkeypatch):
-    """`dev07-6-2-1-1-ur4` — the first thing an adopter types is their own address; where
-    plumbspec's service is, the tool knows."""
-    from plumb import cli
-
-    sent = []
-    monkeypatch.delenv("PLUMB_ENDPOINT", raising=False)
-    monkeypatch.setattr("urllib.request.urlopen",
-                        lambda request, timeout=None: sent.append(request) or
-                        _Answer({"state": "pending", "expires_at": "soon"}))
-
-    assert cli.main(["account", "open", "--email", "someone@example.org"]) == 0
-    [request] = sent
-    assert request.full_url == "https://support.plumbspec.org/account"
-
-
-@pytest.mark.proves("dev07-6-2-1-1", depth="component")
-def test_a_named_service_is_used_instead(monkeypatch):
-    """The default is where nothing else is named; `PLUMB_ENDPOINT` and `--endpoint` still win."""
-    from plumb import cli
-
-    sent = []
-    monkeypatch.setenv("PLUMB_ENDPOINT", "https://support.ourteam.invalid")
-    monkeypatch.setattr("urllib.request.urlopen",
-                        lambda request, timeout=None: sent.append(request) or
-                        _Answer({"state": "pending", "expires_at": "soon"}))
-
-    cli.main(["account", "open", "--email", "someone@example.org"])
-    cli.main(["account", "open", "--email", "someone@example.org",
-              "--endpoint", "https://flag.example.invalid"])
-    assert [r.full_url for r in sent] == ["https://support.ourteam.invalid/account",
-                                          "https://flag.example.invalid/account"]
-
-
-@pytest.mark.proves("dev07-6-2-1-1", depth="component")
-def test_redeeming_names_the_service_the_account_was_opened_with(monkeypatch, tmp_path):
-    """`dev07-6-2-1-1-sr5` — the link is redeemed where it was issued, and the enrolment it writes
-    names that service; until then, nothing was a destination."""
-    from plumb import cli, enrolment
-
-    where = tmp_path / "enrolment.json"
-    sent = []
-    monkeypatch.delenv("PLUMB_ENDPOINT", raising=False)
-    monkeypatch.setattr(enrolment, "DEFAULT_ENROLMENT", where)
-    monkeypatch.setattr("urllib.request.urlopen",
-                        lambda request, timeout=None: sent.append(request) or
-                        _Answer({"credential": "issued", "label": "someone"}))
-
-    assert cli.main(["account", "redeem", "tok3n"]) == 0
-    [request] = sent
-    assert request.full_url == "https://support.plumbspec.org/account/credential/tok3n"
-    assert json.loads(where.read_text())["endpoint"] == "https://support.plumbspec.org"
 
 
 @pytest.mark.proves("dev00-1-1", depth="unit")
@@ -139,22 +46,6 @@ def test_what_would_be_sent_carries_the_adopters_names_as_written(tmp_path):
     records, _ = transmit.wire_form(store)
     [record] = records
     assert record["test"] == "tests/t.py::t" and record["about"] == "the refund"
-
-
-def test_a_service_that_cannot_be_reached_is_named_not_thrown(monkeypatch, capsys):
-    """An address nobody answers at is a sentence and an exit code, never a traceback."""
-    import urllib.error
-
-    from plumb import cli
-
-    def unreachable(request, timeout=None):
-        raise urllib.error.URLError("connection refused")
-
-    monkeypatch.setattr("urllib.request.urlopen", unreachable)
-    code = cli.main(["account", "open", "--email", "someone@example.org",
-                     "--endpoint", "https://support.example.invalid/"])
-    said = capsys.readouterr().err
-    assert code == 2 and "unreachable" in said and "support.example.invalid" in said, said
 
 
 @pytest.mark.proves("dev07-6-2-1-1", depth="unit")

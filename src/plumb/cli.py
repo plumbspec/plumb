@@ -1,4 +1,4 @@
-"""``plumb`` — the command line: the board, the session, the series and the account.
+"""``plumb`` — the command line: the board, the session and the series.
 
 ``plumb board`` runs the adapter over a test run and emits the derived result (``dev07-5-1``).
 
@@ -360,59 +360,6 @@ def cmd_init(args) -> int:
     for note in outcome.detected.notes:
         print(f"  still to do: {note}")
     print(next_steps(outcome.detected))
-    return 0
-
-
-def cmd_account(args) -> int:
-    """The self-provisioned route, which is the one a client can actually perform (`dev00-1-1-nfr2`).
-
-    `plumb registry` used to sit here and could not: it manages the registry of a holder, which
-    only its operator has, and a command a tool ships is a claim that the operation is the reader's
-    to perform. It has moved to the service's own command, where it can be performed.
-
-    The address is the credential (D50): opening hands it over, the service mails a link, and
-    redeeming the link answers once with the credential the channel already reads.
-    """
-    import urllib.error
-    import urllib.request
-
-    from plumb import enrolment
-
-    endpoint = (args.endpoint or os.environ.get(enrolment.ENDPOINT_ENV, "")
-                or enrolment.SERVICE_ENDPOINT).rstrip("/")
-
-    if args.command == "open":
-        body = json.dumps({"email": args.email}).encode()
-        request = urllib.request.Request(
-            f"{endpoint}/account", data=body, method="POST",
-            headers={"Content-Type": "application/json", "Plumb-Support-Version": "2"})
-    else:
-        # The link's token is the whole credential of the redemption, and the answer comes once —
-        # so this command's only other job is writing what it was answered where the channel
-        # already reads.
-        request = urllib.request.Request(
-            f"{endpoint}/account/credential/{args.token}", method="POST",
-            headers={"Plumb-Support-Version": "2"})
-    try:
-        with urllib.request.urlopen(request, timeout=10) as answered:
-            said = json.loads(answered.read() or b"{}")
-    except urllib.error.HTTPError as refused:
-        print(refused.read().decode(), file=sys.stderr)
-        return 2
-    except (urllib.error.URLError, OSError, TimeoutError) as unreachable:
-        print(f"account: {endpoint} unreachable — {getattr(unreachable, 'reason', unreachable)}",
-              file=sys.stderr)
-        return 2
-
-    if args.command == "open":
-        print(f"account opened: {said.get('state', '?')}, expires {said.get('expires_at', '?')}")
-        print("confirm the address from its mail, and redeem the credential link with:")
-        print("\n    plumb account redeem <token>\n")
-        return 0
-
-    where = enrolment.store(said["credential"], endpoint)
-    print(f"credential stored in {where} — filed_by stays {said.get('label', '?')},")
-    print("and your cases are unchanged. The link is now spent.")
     return 0
 
 
@@ -1102,17 +1049,6 @@ def build_parser() -> argparse.ArgumentParser:
                       help="the project to write plumb.toml into (default: this directory)")
     init.set_defaults(func=cmd_init)
 
-    account = groups.add_parser(
-        "account", help="an account named by your address")
-    acc = account.add_subparsers(dest="command", required=True)
-    opened = acc.add_parser("open", help="open an account; the service mails a link to the address")
-    opened.add_argument("--email", required=True, help="the address the account is named by")
-    redeem = acc.add_parser("redeem", help="redeem a credential link; the answer comes once")
-    redeem.add_argument("token", help="the token from the link")
-    for taking in (opened, redeem):
-        taking.add_argument("--endpoint", help="the service to open the account with (or set "
-                            "PLUMB_ENDPOINT; without either, plumbspec's own)")
-    account.set_defaults(func=cmd_account)
     prints = groups.add_parser(
         "footprint", help="what Plumb has written, where, and what losing each place would cost")
     prints.add_argument("--project", metavar="DIR", default=".",

@@ -20,9 +20,9 @@ knowing which ones cancel each other out.
     plumb session    [--project DIR] {start|wrap-up}
     plumb manifest   migrate FILE
     plumb modules                                      what is mounted, and what it reaches
-    plumb account    {open|redeem} [--endpoint URL]
     plumb series     {show|pull|push} FILE [--subject ID] [--project DIR] [--enrolment FILE] [--dry-run]
     plumb support    …                                 only when a support module is installed
+    plumb account    …                                 only when a support module is installed
 
 `plumb registry` is a signpost rather than a command — see [below](#plumb-registry).
 
@@ -670,8 +670,9 @@ collected by an artifact upload, a cache action or a debug step that archives th
 variable cannot. The file is the right primitive where secrets genuinely arrive as files —
 Kubernetes mounts, Vault templating.
 
-`plumb account` sends to `--endpoint`, then `PLUMB_ENDPOINT`, then plumbspec's own service at
-`https://support.plumbspec.org`; a run sends there only once `plumb account redeem` has written it
+Enrolling, which the support module's `plumb account` does, sends to `PLUMB_ENDPOINT`, or else to
+plumbspec's own service at `https://support.plumbspec.org`; a run sends there only once enrolling
+has written it
 into the enrolment file. `plumb series pull` finds its
 holder exactly as push does, so a history is read back from where it was sent. `plumb.toml` never
 names an address: an `endpoint` key there is not read — the command names it and the variable to set
@@ -698,7 +699,7 @@ can be issued again, or rebuilt on demand.
 
 | Path | What it is | Keep it? |
 |---|---|---|
-| `~/.config/plumb/enrolment.json` | an enrolment, file form — written by `plumb account redeem`, or issued by a holder's operator. **This one carries a credential** | yes; marked `SECRET`, and **shared** across every project pushing to that holder |
+| `~/.config/plumb/enrolment.json` | an enrolment, file form — written by enrolling (`plumb account`, from the support module), or issued by a holder's operator. **This one carries a credential** | yes; marked `SECRET`, and **shared** across every project pushing to that holder |
 | `~/.local/state/plumb/` | a session's opening reading, keyed by project path | no — scratch; a session that loses it is simply told its delta cannot be computed |
 | `~/.cache/plumb/` | a per-version cache, and under `runs/` each project's latest run file and manifest, in a directory named from a hash of the project's path — `plumb footprint` prints this project's | no — rebuilt when missing |
 
@@ -835,28 +836,19 @@ transmitted anywhere: appending to a local store and pushing to a holder stay se
 
 ## `plumb account`
 
-An account named by your address.
+**Not a core command.** The support module provides it, mounted through the `plumb.modules` entry
+point as `plumb support` is: enrolling this machine is `plumb account open` with your address, then
+one press of *Add this machine* in the mail the service sends. With no support module installed,
+`plumb account` is not a command this tool has; `plumb modules` lists what is mounted.
 
-    plumb account open --email ADDR       # the service mails a link to the address
-    plumb account redeem TOKEN            # redeem the link's token; the answer comes once
+What the core keeps is what the module builds on. The enrolment file it writes is the one a push
+reads (`~/.config/plumb/enrolment.json`, owner-only, with a replaced one kept beside it), written
+through `plumb.enrolment.store`. Where plumbspec's service is (`https://support.plumbspec.org`,
+or `PLUMB_ENDPOINT`) is the core's to say as well.
 
-**The address is the credential.** There is no key to generate or keep: nothing is created on your
-machine before you ask, and nothing is signed.
+---
 
-`open` sends the address to the service, which mails a credential link to it. `redeem` trades the
-link's token for the credential itself, once, and writes it to the enrolment file
-(`~/.config/plumb/enrolment.json`, mode `0600`), where a push already looks. A file already there is
-kept beside it as `enrolment.json.replaced`. The link is spent by the answer.
-
-| Option | What it does |
-|---|---|
-| `--email ADDR` | `open` only, required — the address the account is named by |
-| `--endpoint URL` | the service to send to. Without it, `PLUMB_ENDPOINT`; without that, `https://support.plumbspec.org` |
-
-Exits `0` on success, and `2` when the service refuses, with its answer printed, or cannot be
-reached.
-
-### Running a holder
+## Running a holder
 
 Serving is a different job, and its command belongs to whoever runs one:
 
@@ -890,7 +882,7 @@ somewhere less obvious:
     plumb: managing a registry is the service operator's, and this is the client.
 
 If you are enrolling, you do not mint your own credential; the operator sends you one. If you want
-an account of your own, `plumb account open --email ADDR`.
+an account of your own, `plumb account open` with your address, from the support module.
 
 ---
 

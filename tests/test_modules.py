@@ -403,7 +403,8 @@ def test_one_distribution_found_twice_is_not_two_modules(monkeypatch):
 # -- the handover (`dev08-1-5`) ------------------------------------------------------------------------
 
 @pytest.mark.proves("dev08-1-5", depth="wiring")
-def test_the_core_has_given_the_name_up():
+@pytest.mark.parametrize("verb", ["support", "account"])
+def test_the_core_has_given_the_name_up(verb):
     """`dev08-1-5-ur3`. The core keeps no copy against which the module could be said to be wrong.
 
     Asserted against the parser an adopter meets, because *the core no longer offers this* is a
@@ -412,26 +413,27 @@ def test_the_core_has_given_the_name_up():
     from plumb.cli import build_parser
 
     groups = build_parser()._subparsers._group_actions[0].choices
-    assert "support" not in groups, (
-        "the core still owns `support`, so the module that took it is refused on every invocation")
+    assert verb not in groups, (
+        f"the core still owns `{verb}`, so the module that took it is refused on every invocation")
 
 
 @pytest.mark.proves("dev08-1-5", depth="wiring")
-def test_a_module_may_now_take_the_name(monkeypatch, capsys):
+@pytest.mark.parametrize("verb, sub", [("support", "file"), ("account", "open")])
+def test_a_module_may_now_take_the_name(monkeypatch, capsys, verb, sub):
     """`dev08-1-5-ur1`. The whole point: an adopter's verb keeps working across the release that moves
     it, so where the capability is built is not a thing they have to notice."""
     from plumb.cli import main
 
     reached = {}
     theirs = Declaration(
-        name="support", version="0.1.0", surfaces={"transport": 1},
-        verbs=(Verb("support", "ask, report or suggest", verbs=(
-            Verb("file", "open a case", lambda a: (reached.update(ran=True), 0)[1]),)),),
+        name="support", version="0.2.0", surfaces={"transport": 1},
+        verbs=(Verb(verb, "the module's own", verbs=(
+            Verb(sub, "its subcommand", lambda a: (reached.update(ran=True), 0)[1]),)),),
         network=True)
     monkeypatch.setattr("plumb.modules._entry_points", lambda: [_entry("support", theirs)])
 
-    assert main(["support", "file"]) == 0, capsys.readouterr().err
-    assert reached.get("ran"), "the module's verb did not answer `plumb support file`"
+    assert main([verb, sub]) == 0, capsys.readouterr().err
+    assert reached.get("ran"), f"the module's verb did not answer `plumb {verb} {sub}`"
 
 
 @pytest.mark.proves("dev08-1-5", depth="unit")
