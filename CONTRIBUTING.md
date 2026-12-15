@@ -21,8 +21,8 @@ point disappears with it. Delete it and reinstall.
 
 ## Ground rules
 
-- **The spec is the authority.** `spec/` is Plumb's own gold-spec — the flows in `diagrams/`,
-  starting from `diagrams/developer-day.md`, and the checks over them, run with `pytest`. Behavior changes land with the story and tests that prove them —
+- **The spec is the authority.** `spec/` is Plumb's own gold-spec — its flows,
+  starting from `spec/developer-day.md`, and the checks over them, run with `pytest`. Behavior changes land with the story and tests that prove them —
   Plumb traces itself with its own gates.
 - **No core feature without a real consumer.** The core grows only when an actual project needs it;
   a second adapter lands only when a second project adopts Plumb. That discipline is what proves
