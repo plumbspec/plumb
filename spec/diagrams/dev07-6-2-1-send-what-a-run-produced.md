@@ -76,6 +76,9 @@ configuration names one.
     environment of the run
   * dev07-6-2-1-1-sr5 - the service's address is known to the command that enrols and to nothing
     else; a run sends there only once an enrolment or the environment names it
+  * dev07-6-2-1-1-sr6 - an enrolment is written by the core's one writer, which a module that enrols
+    calls rather than writing the file itself: readable by its owner only from the moment it
+    exists, and an enrolment it replaces is kept beside it
 
 #### Non-Functional Requirements
   * dev07-6-2-1-1-nfr1 - a credential in a file in a working tree is collectable by an artifact upload or a

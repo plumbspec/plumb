@@ -131,6 +131,31 @@ def load(path: Path | None = None, root: Path | str = ".") -> Enrolment:
     return Enrolment(raw["relationship"], raw["credential"], raw["endpoint"], raw.get("subject", ""))
 
 
+def store(credential: str, endpoint: str, path: Path | None = None) -> Path:
+    """Write an enrolment where a run reads it, and say where (`dev07-6-2-1-1-sr6`).
+
+    The one writer: a module that enrols calls this rather than writing the path itself, so the
+    file's form and its mode are kept in one place. A credential is readable by its owner only from
+    the moment the file exists — created ``0600`` — and an enrolment this
+    replaces is kept beside it as ``.json.replaced``, owner-only as well.
+    """
+    path = Path(path or DEFAULT_ENROLMENT).expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file():
+        _write_private(path.with_suffix(".json.replaced"), path.read_text())
+    _write_private(path, json.dumps({"relationship": "self", "credential": credential,
+                                     "endpoint": endpoint}))
+    return path
+
+
+def _write_private(path: Path, text: str) -> None:
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w") as handle:
+        handle.write(text)
+    # A file that already existed keeps the mode it had; it may have been wider.
+    path.chmod(0o600)
+
+
 def is_enrolled(path: Path | None = None) -> bool:
     try:
         load(path)
