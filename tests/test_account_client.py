@@ -155,3 +155,36 @@ def test_a_service_that_cannot_be_reached_is_named_not_thrown(monkeypatch, capsy
                      "--endpoint", "https://support.example.invalid/"])
     said = capsys.readouterr().err
     assert code == 2 and "unreachable" in said and "support.example.invalid" in said, said
+
+
+@pytest.mark.proves("dev07-6-2-1-1", depth="unit")
+def test_an_enrolment_is_owner_only_from_the_moment_it_exists(monkeypatch, tmp_path):
+    """`dev07-6-2-1-1-sr6` — the one writer a module calls. The file is never readable by anyone
+    else, not even before a chmod, and the enrolment it replaces is kept, owner-only too."""
+    import os
+    import stat
+
+    from plumb import enrolment
+
+    where = tmp_path / "plumb" / "enrolment.json"
+    created = []
+    real_open = os.open
+
+    def watching(path, flags, mode=0o777, *rest, **kw):
+        if flags & os.O_CREAT:
+            created.append((str(path), mode))
+        return real_open(path, flags, mode, *rest, **kw)
+
+    monkeypatch.setattr(os, "open", watching)
+
+    assert enrolment.store("first", "https://a.example.invalid", path=where) == where
+    assert enrolment.store("second", "https://b.example.invalid", path=where) == where
+
+    assert created and all(mode == 0o600 for _, mode in created), created
+    assert json.loads(where.read_text()) == {"relationship": "self", "credential": "second",
+                                             "endpoint": "https://b.example.invalid"}
+    replaced = where.with_suffix(".json.replaced")
+    assert json.loads(replaced.read_text())["credential"] == "first"
+    for path in (where, replaced):
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600, path
+    assert enrolment.load(where).credential == "second"

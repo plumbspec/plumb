@@ -410,14 +410,7 @@ def cmd_account(args) -> int:
         print("\n    plumb account redeem <token>\n")
         return 0
 
-    where = Path(enrolment.DEFAULT_ENROLMENT).expanduser()
-    if where.is_file():
-        kept = where.with_suffix(".json.replaced")
-        kept.write_text(where.read_text())
-    where.parent.mkdir(parents=True, exist_ok=True)
-    where.write_text(json.dumps({"relationship": "self", "credential": said["credential"],
-                                 "endpoint": endpoint}))
-    where.chmod(0o600)
+    where = enrolment.store(said["credential"], endpoint)
     print(f"credential stored in {where} — filed_by stays {said.get('label', '?')},")
     print("and your cases are unchanged. The link is now spent.")
     return 0
