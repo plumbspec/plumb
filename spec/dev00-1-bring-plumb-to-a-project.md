@@ -73,7 +73,8 @@ flowchart TD
   * dev00-1-1-ur07 - when the tool cannot supply machinery it ships, it refuses first, names its own
     install as the fault, and says how to repair it
   * dev00-1-1-ur09 - whoever reads the tool's README or its source, a person or an agent, finds where
-    plumbspec's services are listed and the command that enrols
+    plumbspec's services are listed and the command that enrols, and that it is run on the machine
+    it enrols and finished by one press in the mail the service sends, with nothing placed by hand
   * dev00-1-1-ur10 - an adapter not yet recommended reaches only an adopter who asked for
     candidates, and every board it contributes to says how far along it is and what it does not
     observe yet
