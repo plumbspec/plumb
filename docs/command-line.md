@@ -603,13 +603,13 @@ case where that run cannot be reproduced — an archived CI artifact, a decommis
 handover.
 
     $ plumb manifest migrate archived.json
-    archived.json: schema 7 -> 9.0
+    archived.json: schema 7 -> 9.1
 
 Already current, and nothing is written — not one byte, so a file's timestamp keeps meaning *this
 was brought forward*:
 
     $ plumb manifest migrate current.json
-    current.json is already at schema 9.0
+    current.json is already at schema 9.1
 
 Below the chain there is no path, and it says so rather than naming itself:
 

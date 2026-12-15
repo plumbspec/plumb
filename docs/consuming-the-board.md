@@ -97,6 +97,7 @@ Conditions appear on the run and on each story, and have the same shape:
 | `when` | When **this fact was measured**, which is not when the board was rendered. A board can carry facts from several runs, so a document-level time would be a false claim for all but one of them. `null` is *not reported* and must not be read as now |
 | `ref` | **Your own key, carried untouched.** You mint it, you own it, you join on it; Plumb neither mints nor parses one. `null` if the citation set none |
 | `about` | Which aspect this citation is about. `null` means the only one |
+| `case` | Which of the story's cases this test ran, by the name the spec keeps it under. Breadth beside the proof: no status is derived from it. `null` means none named |
 
 ## Exit codes
 

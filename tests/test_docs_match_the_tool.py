@@ -293,15 +293,20 @@ def test_both_adapters_declare_the_manifest_shape_the_contract_documents():
         "carry a minor")
     declared = {name: int(hit.group(1)) for name, hit in found.items()}
 
-    # **A version the core accepts, and a lag that is written down.** Equality was the original
-    # assertion and it was the right one while both adapters could make the same claims. Major 8
-    # splits `inert` into *read it* and *touched nothing*, which the JVM observer cannot tell apart
-    # — so the Java adapter emitting 8 would be asserting a read it never watched for. It lags on
-    # purpose, and what this holds is that the lag is *declared* rather than discovered: a version
-    # outside the window is the failure, and an undeclared one is how it sat at 5 for two majors.
+    # **A version the core accepts, and any lag written down.** The Java adapter sat at 7 for two
+    # majors, because major 8 made `inert` a claim about a read the JVM observer could not see; it
+    # reached 9 once it could (`Pointcut.READS`). What this holds is that a lag, when there is one,
+    # is *declared* rather than discovered: a version outside the window is the failure.
     from plumb.core.manifest import SUPPORTED_VERSIONS, _SHIPPED_ADAPTER_EMITS
 
-    assert declared["MINOR"] == SCHEMA_MINOR
+    # A minor may lag as a major may (`docs/adapter-contract.md`): the Java adapter's has to be one
+    # the core defines **for the Java adapter's major**, which equality with the core's own minor
+    # stopped expressing at 9.1, the first minor that is not 0.
+    from plumb.core.manifest import MINOR_CITATION_FIELDS
+
+    assert declared["MINOR"] <= max(MINOR_CITATION_FIELDS.get(declared["MAJOR"], {0: ()})), (
+        f"the Java adapter claims minor {declared['MINOR']} of major {declared['MAJOR']}, which "
+        "this core does not define")
     assert declared["MAJOR"] in SUPPORTED_VERSIONS, (
         f"the Java adapter writes schema {declared['MAJOR']} and a run accepts "
         f"{sorted(SUPPORTED_VERSIONS)} — every project in that language would be refused")

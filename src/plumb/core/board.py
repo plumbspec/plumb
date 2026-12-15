@@ -239,6 +239,9 @@ class Board:
                             # the per-aspect verdicts above unauditable — a reader could see
                             # that `falsifier` was unproven and not which test said so.
                             "about": c.about,
+                            # Which of the story's cases this test ran (`dev07-5-1-sr4`). Breadth,
+                            # shown beside the proof and never part of it. `null` is *none named*.
+                            "case": c.case,
                         }
                         for c in self.manifest.stories[sid].citations
                     ],

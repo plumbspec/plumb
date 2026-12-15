@@ -166,7 +166,7 @@ This is the whole contract. An adapter's only obligation is to emit this documen
 downstream — the gate, the status, the board — is the core's, and reads nothing else.
 
     {
-      "schema_version": "9.0",
+      "schema_version": "9.1",
       "observed_tests": null | <int>,
       "stories": {
         "<opaque story id>": {
@@ -187,6 +187,7 @@ downstream — the gate, the status, the board — is the core's, and reads noth
                              | "untouched",
               "ref":       null | "<the consumer's own external key>",
               "about":     null | "<one of the story's aspects>",
+              "case":      null | "<the name of the story's case this test ran>",
               "when":      null | "<RFC 3339 UTC time>",
               "observer":  {"adapter": <str>, "version": <str>, "runtime": <str>,
                             "mechanism": <str>},
@@ -291,6 +292,16 @@ current Plumb happens to define, so the field list in the message is the one you
 **`schema_version` is `major.minor`.** A **minor** bump is additive and readable by any reader of
 the same major; a **major** bump is structural and is not. So you can tell from the number alone
 whether a document is readable, instead of consulting a changelog.
+
+A document at `9.n` may carry what minors `1..n` added and nothing more: the field set of a declared
+version is still fixed. A reader meeting a **newer minor** of a major it reads takes the fields it
+knows and leaves the rest out, since a minor only ever adds. An adapter may stay on an older minor,
+as it may lag a major, and say so.
+
+**9.1 adds `case`** to a citation: which of the story's cases the test ran, by the name the spec
+keeps it under (`invalid-card-expired`). Name it where your runner hands a test one case at a time.
+It is breadth, shown beside the proof, and no status is derived from it. `null` means none named,
+which is every test that runs no case.
 
 **Stay within one major of the latest — that is the recommendation, and the window a run accepts.**
 Below it a run refuses and says how to come forward.
