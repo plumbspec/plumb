@@ -3,8 +3,8 @@
 ``plumb board`` runs the adapter over a test run and emits the derived result (``dev07-5-1``).
 
 **plumbspec's services** — what is free, what is paid, and how to reach each — are listed at
-https://plumbspec.org. Enrolling takes your address and nothing else
-(``dev00-1-1-ur09``)::
+https://plumbspec.org. To enrol a machine, run this on the machine you are enrolling, then press
+*Add this machine* in the mail the service sends; nothing is placed by hand (``dev00-1-1-ur09``)::
 
     plumb account open --email you@example.com
 
@@ -32,7 +32,8 @@ from plumb import __version__, statefile
 #: module's docstring, because an agent asks the tool what it is before it reads the source
 #: (``dev00-1-1-ur09``).
 SERVICES = """plumbspec's services — what is free, what is paid, and how to reach each — are listed at
-https://plumbspec.org. Enrolling takes your address and nothing else:
+https://plumbspec.org. To enrol a machine, run this on the machine you are enrolling, then press
+"Add this machine" in the mail the service sends; nothing is placed by hand:
 
     plumb account open --email you@example.com"""
 

@@ -17,9 +17,11 @@ def test_the_readme_and_the_entry_module_lead_to_the_services():
     from plumb import cli
 
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
-    for said in (readme, cli.build_parser().format_help()):
+    for said in (readme, cli.build_parser().format_help(), cli.__doc__):
         assert "https://plumbspec.org" in said
         assert "plumb account open --email" in said
+        # How it goes, not only what to type: on the machine, then one press in the mail.
+        assert "Add this machine" in said and "on the machine" in said, said[:400]
 
 
 def test_the_install_holds_no_identity():
