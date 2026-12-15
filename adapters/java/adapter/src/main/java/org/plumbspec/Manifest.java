@@ -19,7 +19,8 @@ public final class Manifest {
      *  asserted something it never observed. `Pointcut.READS` is that observation, so the claim is
      *  now made on evidence and the lag is over. */
     public static final int SCHEMA_MAJOR = 9;
-    public static final int SCHEMA_MINOR = 0;
+    /** 1 from 9.1, where a citation may name the case it ran (`dev07-3-1-ur15`). */
+    public static final int SCHEMA_MINOR = 1;
 
     /** The shape this adapter writes, spelled `major.minor` as `docs/adapter-contract.md` fixes it
      *  and as the Python adapter spells it.
@@ -67,12 +68,19 @@ public final class Manifest {
      *  yet — {@code @Proves} carries no such member, because a story has one aspect and a story
      *  with parts already has nested ids. It arrives with the annotation that cites a decision. */
     public static final class Citation {
-        private final String test, depth, result, grounding, ref, about, when;
+        private final String test, depth, result, grounding, ref, about, when, kase;
 
         public Citation(String test, String depth, String result, String grounding, String ref,
                         String about, String when) {
+            this(test, depth, result, grounding, ref, about, when, null);
+        }
+
+        /** {@code kase} is which of the story's cases this test ran (`dev07-3-1-ur15`), spelled so
+         *  because {@code case} is a keyword; null is <em>none named</em>. */
+        public Citation(String test, String depth, String result, String grounding, String ref,
+                        String about, String when, String kase) {
             this.test = test; this.depth = depth; this.result = result; this.grounding = grounding;
-            this.ref = ref; this.about = about; this.when = when;
+            this.ref = ref; this.about = about; this.when = when; this.kase = kase;
         }
 
         public String test() { return test; }
@@ -82,6 +90,7 @@ public final class Manifest {
         public String ref() { return ref; }
         public String about() { return about; }
         public String when() { return when; }
+        public String kase() { return kase; }
     }
 
     /** How many mutants of a story's wired code its tests noticed (`dev07-2-4`). A score rather than
@@ -122,7 +131,8 @@ public final class Manifest {
             for (Citation c : entry.getValue()) {
                 String fact = byTest.get(c.test());
                 settled.add(fact == null ? c : new Citation(
-                        c.test(), c.depth(), c.result(), fact, c.ref(), c.about(), c.when()));
+                        c.test(), c.depth(), c.result(), fact, c.ref(), c.about(), c.when(),
+                        c.kase()));
             }
             entry.setValue(settled);
         }
@@ -164,6 +174,7 @@ public final class Manifest {
                    .append(", \"ref\": ").append(c.ref() == null ? "null" : quote(c.ref()))
                    .append(", \"about\": ").append(c.about() == null ? "null" : quote(c.about()))
                    .append(", \"when\": ").append(c.when() == null ? "null" : quote(c.when()))
+                   .append(", \"case\": ").append(c.kase() == null ? "null" : quote(c.kase()))
                    // On the fact, never the document (`dev07-3-2`): a board may carry this adapter's
                    // measurements beside another's, and two facts are comparable only when the
                    // same kind of observer produced them (`dev07-3-1`).

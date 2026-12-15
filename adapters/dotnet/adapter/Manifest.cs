@@ -13,14 +13,16 @@ namespace PlumbSpec
     /// </summary>
     internal sealed class Manifest
     {
-        public const string SchemaVersion = "9.0";
+        /// <summary>9.1: a citation may name the case it ran (dev07-3-1-ur15).</summary>
+        public const string SchemaVersion = "9.1";
 
         /// <summary>One citing test's facts. <c>EnteredThrough</c> and <c>ReachedOutsideEntry</c>
         /// are null where the window could not be read: <em>not reported</em>, never <em>none</em>
         /// (dev07-3-3).</summary>
         public sealed record Citation(string Test, string Depth, string Result, string Grounding,
                                       string? Ref, string? About, string When,
-                                      IReadOnlyList<string>? EnteredThrough, bool? ReachedOutsideEntry);
+                                      IReadOnlyList<string>? EnteredThrough, bool? ReachedOutsideEntry,
+                                      string? Case = null);
 
         public sealed record Provenance(string Adapter, string Version, string Runtime,
                                         string Mechanism);
@@ -78,6 +80,7 @@ namespace PlumbSpec
                      .Append(", \"ref\": ").Append(c.Ref == null ? "null" : Quote(c.Ref))
                      .Append(", \"about\": ").Append(c.About == null ? "null" : Quote(c.About))
                      .Append(", \"when\": ").Append(Quote(c.When))
+                     .Append(", \"case\": ").Append(c.Case == null ? "null" : Quote(c.Case))
                      .Append(", \"entered_through\": ").Append(c.EnteredThrough == null ? "null"
                          : "[" + string.Join(", ", c.EnteredThrough.Select(Quote)) + "]")
                      .Append(", \"reached_outside_entry\": ").Append(c.ReachedOutsideEntry switch
