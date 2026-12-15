@@ -47,6 +47,7 @@ flowchart TD
 | dev07-3-1-inf11 | Out | `citation.ref` | optional | authored |
 | dev07-3-1-inf12 | Out | `citation.about` | optional | authored |
 | dev07-3-1-inf13 | Out | `adapter.floor` | yes | authored |
+| dev07-3-1-inf14 | Out | `citation.case` | optional | authored |
 
 #### User Requirements
   * dev07-3-1-ur01 - the minimum citation is test, depth and result; an adapter that knows nothing
@@ -77,6 +78,8 @@ flowchart TD
     upgrading the tool never asks a project to upgrade the runtime its tests run under
   * dev07-3-1-ur14 - a runtime below the declared floor is refused by name, so an adopter reads
     their own version back rather than a fault that looks like their project's
+  * dev07-3-1-ur15 - a test that runs one of a story's cases, kept with the spec, names that case
+    beside the story it proves, so the citation says which input its result is for
 
 #### System Requirements
   * dev07-3-1-sr1 - the floor is held by reading what the adapter ships, in that language's own
@@ -91,6 +94,8 @@ flowchart TD
     nor revoke *done* — writing an adapter is not a position of trust
 
 #### Unknowns
+  * dev07-3-1-u1 - how a test names the case it ran is per language, as a citation's other facts
+    are, and is undecided for each adapter
 
 
 ---
