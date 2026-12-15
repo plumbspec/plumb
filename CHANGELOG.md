@@ -2,13 +2,13 @@
 
 What each release gives you, and what to change to take it.
 
-## 0.10.0 — the board as an agent's tool (pre-alpha)
+## 0.10.0 — the board as an agent's tool
 
-**Pre-alpha: try it, and expect it to change.** `plumb mcp` serves the board over the
-[Model Context Protocol](https://modelcontextprotocol.io), the open standard agent clients speak,
-so a coding agent can prove its work the way you would. Point the client at the command `plumb`
-with the argument `mcp`. It speaks over stdin and stdout, opens no port, and ships inside the
-artifact you already installed. [Connecting an agent](docs/connecting-an-agent.md) gives the
+**The board as an agent's tool is pre-alpha: try it, and expect it to change.** `plumb mcp`
+serves the board over the [Model Context Protocol](https://modelcontextprotocol.io), the open
+standard agent clients speak, so a coding agent can prove its work the way you would. Point the
+client at the command `plumb` with the argument `mcp`. It speaks over stdin and stdout, opens no
+port, and ships inside the artifact you already installed. [Connecting an agent](docs/connecting-an-agent.md) gives the
 configuration.
 
 - **`board` is the test run.** It runs your suite under observation and returns what `plumb board`
@@ -26,7 +26,29 @@ served from the same command.
 Which tools a small model running on your own machine calls reliably is still being measured. The
 tools' names, arguments and wording can change before they leave pre-alpha.
 
-**What to change.** Nothing. The command line is unchanged.
+**Enrolling is one command on the machine and one press in the mail.** Run
+`plumb account open --email you@example.com` on the machine you are enrolling, then press **Add this
+machine** in the mail the service sends. Nothing is copied or pasted. `plumb account` now comes from
+plumbspec's support module, 0.2.0 in this release, and the installer's single file carries it along
+with the series module, so `plumb series` is in that file too. The enrolment file is owner-only from
+the moment it is written.
+
+**A test can name the case it ran.** Where a story's spec keeps cases, a test that ran one says
+which: `@pytest.mark.proves("ch1-3", depth="component", case="invalid-card-expired")`, or by
+handing the test the case goldspec's `story_cases` gives it. Each citation in `plumb board --json`
+and the agent's `story` carries it, beside the result. A case is breadth and changes no story's
+status. The manifest is now `9.1`, which adds `case` to a citation, and a reader now takes the
+fields it knows from a newer minor and leaves the rest. The Java and .NET adapters write `9.1` too.
+
+**What to change.**
+
+- **Enrolling:** there is no link to open and no token to paste. Run `plumb account open` on the
+  machine and press the button in the mail. `PLUMB_ENDPOINT` still names another service.
+- **Enrolling from a `pip install plumbspec`:** that install has no support module, so it has no
+  `plumb account`. Enrol with the installer's single file.
+- **Reading this release's manifests with a 0.9 Plumb:** take 0.10.0 there too. A 0.9 Plumb reads a
+  `9.1` manifest until a citation names a case, then refuses the whole file as carrying a field
+  `9` does not define.
 
 **Still not in this release: .NET.** The adapter now carries the `libxml2.so.2` the instrumentation
 engine needs on a Linux that has dropped it, such as Ubuntu 26.04, and uses it only when the machine
