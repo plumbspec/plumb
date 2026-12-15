@@ -11,6 +11,13 @@ in this process, and hands back exactly what the command prints. ``story`` re-de
 the manifest that board left, through the same command with ``--manifest``, so asking about a story
 costs no second run of the suite (`nfr1`) and is told nothing the board would not say.
 
+**The folder the client has open is served** (`ur5`, `sr6`, `sr7`). A client that declares roots
+is asked for them — in the handshake era by a ``roots/list`` this server sends when a call needs
+them, held until the client says they changed; in the current revision inside the call itself, as
+its multi-round-trip requests are — and each call runs in the folder chosen, so the tool reads what
+it would had it been started there. A client that names none is served the folder the server
+started in.
+
 **stdout is the protocol's alone.** The suite Plumb runs is somebody else's code and prints what it
 likes, and so do runners. Where stdout is a real descriptor, the protocol takes a private copy of it
 and descriptor 1 is pointed at stderr, so everything anything else writes, in this process or a
@@ -31,6 +38,8 @@ import sys
 import threading
 from pathlib import Path
 from typing import Any, BinaryIO, Callable
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 from plumb import __version__
 
@@ -42,6 +51,11 @@ VERSION_KEY = "io.modelcontextprotocol/protocolVersion"
 
 PARSE_ERROR, INVALID_REQUEST, NO_SUCH_METHOD, INVALID_PARAMS = -32700, -32600, -32601, -32602
 UNSUPPORTED_VERSION = -32022
+CAPABILITIES_KEY = "io.modelcontextprotocol/clientCapabilities"
+
+#: How long a call waits for a handshake-era client to answer ``roots/list`` — long enough for a
+#: client to ask its user before it shares a folder — before the server's own folder is served.
+ROOTS_WAIT = 60.0
 
 INSTRUCTIONS = (
     "Plumb says whether each story a project's tests cite is proven. Call `board` where you would "
@@ -85,18 +99,51 @@ class Tool:
         return None
 
 
+def _folders(roots: Any) -> list[Path]:
+    """The folders a ``roots/list`` result names that exist here; anything else is passed over."""
+    found = []
+    for root in roots if isinstance(roots, list) else []:
+        uri = root.get("uri") if isinstance(root, dict) else None
+        parsed = urlparse(uri) if isinstance(uri, str) else None
+        if parsed is None or parsed.scheme != "file":
+            continue
+        folder = Path(url2pathname(parsed.path))
+        if folder.is_dir():
+            found.append(folder)
+    return found
+
+
+def _choose(folders: list[Path], marker: str) -> tuple[Path | None, str]:
+    """The folder to serve, and — when the client has more than one open — a line saying why."""
+    if len(folders) < 2:
+        return (folders[0] if folders else None), ""
+    holding = [folder for folder in folders if (folder / marker).exists()]
+    chosen = holding[0] if holding else folders[0]
+    why = (f"the first holding {marker}" if holding else f"none holds {marker}, so the first")
+    return chosen, f"Serving {chosen}: {why} of the {len(folders)} folders the client has open."
+
+
 def serve(tools: list[Tool], reader: BinaryIO, writer: BinaryIO, *, name: str, version: str,
-          instructions: str) -> None:
+          instructions: str, marker: str = "") -> None:
     """Answer requests from ``reader`` on ``writer`` until the client closes its end.
 
     Tool calls run on one worker, in the order they arrived, so a ping is still answered while a
     suite runs and a call sent after another sees what the first one did — a client may send its
     next call before the last is answered. One at a time, too, because a board is a whole suite.
+    A client's word that its roots changed joins the same queue, so it lands between the calls it
+    was sent between. ``marker`` is what the tools' common call reads in a project, by which one
+    root is chosen among several.
     """
     by_name = {tool.name: tool for tool in tools}
     out = threading.Lock()
     calls: "queue.Queue[tuple | None]" = queue.Queue()
     handshake: list[str] = []  # the legacy revision an `initialize` chose, once one has
+    declared: list[bool] = []  # whether that `initialize` declared the roots capability
+    held: list[list] = []  # the roots a handshake-era client last named, until it says they changed
+    replies: dict = {}  # answers to this server's own requests, by id
+    replied = threading.Condition()
+    closed: list[bool] = []
+    numbered = [0]
 
     def send(message: dict) -> None:
         line = json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n"
@@ -114,6 +161,21 @@ def serve(tools: list[Tool], reader: BinaryIO, writer: BinaryIO, *, name: str, v
             error["data"] = data
         send({"jsonrpc": "2.0", "id": rid, "error": error})
 
+    def ask_for_roots() -> list:
+        """A handshake-era client's roots: what it last named, or asked for now and held."""
+        if held:
+            return held[0]
+        numbered[0] += 1
+        rid = f"roots-{numbered[0]}"
+        send({"jsonrpc": "2.0", "id": rid, "method": "roots/list"})
+        with replied:
+            replied.wait_for(lambda: rid in replies or bool(closed), timeout=ROOTS_WAIT)
+            reply = replies.pop(rid, None)
+        result = reply.get("result") if isinstance(reply, dict) else None
+        roots = result.get("roots") if isinstance(result, dict) else None
+        held[:] = [roots if isinstance(roots, list) else []]
+        return held[0]
+
     def call(rid, params: dict, modern: bool) -> None:
         tool = by_name.get(params.get("name"))
         if tool is None:
@@ -125,10 +187,32 @@ def serve(tools: list[Tool], reader: BinaryIO, writer: BinaryIO, *, name: str, v
         if refused:
             answer(rid, {"content": [{"type": "text", "text": refused}], "isError": True}, modern)
             return
+        roots: Any = []
+        if modern:
+            meta = params.get("_meta") if isinstance(params.get("_meta"), dict) else {}
+            capabilities = meta.get(CAPABILITIES_KEY)
+            if isinstance(capabilities, dict) and "roots" in capabilities:
+                given = params.get("inputResponses")
+                if not isinstance(given, dict) or "roots" not in given:
+                    send({"jsonrpc": "2.0", "id": rid,
+                          "result": {"resultType": "input_required",
+                                     "inputRequests": {"roots": {"method": "roots/list"}}}})
+                    return
+                roots = given["roots"].get("roots") if isinstance(given["roots"], dict) else []
+        elif declared:
+            roots = ask_for_roots()
+        folder, why = _choose(_folders(roots), marker)
+        started = os.getcwd()
         try:
+            if folder is not None:
+                os.chdir(folder)
             text, is_error = tool.run(arguments)
         except Exception as broke:  # a defect of ours, said as one rather than dropped
             text, is_error = f"{tool.name} failed inside {name}: {type(broke).__name__}: {broke}", True
+        finally:
+            os.chdir(started)
+        if why:
+            text = f"{why}\n{text}"
         answer(rid, {"content": [{"type": "text", "text": text}], "isError": is_error}, modern)
 
     def work() -> None:
@@ -136,6 +220,9 @@ def serve(tools: list[Tool], reader: BinaryIO, writer: BinaryIO, *, name: str, v
             taken = calls.get()
             if taken is None:
                 return
+            if taken == ("roots changed",):
+                held.clear()
+                continue
             call(*taken)
 
     worker = threading.Thread(target=work, daemon=True)
@@ -155,8 +242,16 @@ def serve(tools: list[Tool], reader: BinaryIO, writer: BinaryIO, *, name: str, v
                  "Invalid request: expected one JSON-RPC 2.0 object")
             continue
         method = message.get("method")
+        if method is None and "id" in message:
+            with replied:  # an answer to this server's own request
+                replies[message["id"]] = message
+                replied.notify_all()
+            continue
+        if method == "notifications/roots/list_changed":
+            calls.put(("roots changed",))
+            continue
         if not isinstance(method, str) or "id" not in message:
-            continue  # a notification, or a response to a request this server never sends
+            continue  # a notification no answer is owed for
         rid = message["id"]
         params = message.get("params") if isinstance(message.get("params"), dict) else {}
 
@@ -164,6 +259,9 @@ def serve(tools: list[Tool], reader: BinaryIO, writer: BinaryIO, *, name: str, v
             asked = params.get("protocolVersion")
             chosen = asked if asked in LEGACY else LEGACY[0]
             handshake[:] = [chosen]
+            capabilities = params.get("capabilities")
+            declared[:] = [True] if isinstance(capabilities, dict) and isinstance(
+                capabilities.get("roots"), dict) else []
             answer(rid, {"protocolVersion": chosen,
                          "capabilities": {"tools": {"listChanged": False}},
                          "serverInfo": {"name": name, "version": version},
@@ -196,6 +294,9 @@ def serve(tools: list[Tool], reader: BinaryIO, writer: BinaryIO, *, name: str, v
         else:
             fail(rid, NO_SUCH_METHOD, f"Method not found: {method}")
 
+    with replied:  # nothing more will be answered: a call waiting on the client stops waiting
+        closed.append(True)
+        replied.notify_all()
     calls.put(None)  # the client closed its end: finish what it asked for, then stop
     worker.join()
 
@@ -309,8 +410,8 @@ def _render_story(wanted: str, story: dict) -> str:
     return "\n".join(lines)
 
 
-PROJECT = {"type": "string", "description": "the project directory, where plumb.toml is "
-                                            "(default: the directory the server was started in)"}
+PROJECT = {"type": "string", "description": "omit to board the folder the client has open; give "
+                                            "a directory only for a different project"}
 
 TOOLS = [
     Tool("board", "Run the suite and board it",
@@ -335,4 +436,5 @@ TOOLS = [
 
 
 def main(args=None) -> int:
-    return stdio(TOOLS, name="plumb", version=__version__, instructions=INSTRUCTIONS)
+    return stdio(TOOLS, name="plumb", version=__version__, instructions=INSTRUCTIONS,
+                 marker="plumb.toml")

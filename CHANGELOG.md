@@ -15,6 +15,9 @@ configuration.
   prints. It takes as long as your suite, so an agent calls it where it would have run the tests.
 - **`story` runs nothing.** It reads one story from the last board, with its conditions and each
   citing test.
+- **The folder your client has open is the one boarded**, so you type no path. A client that shares
+  its open folders is asked for them. With several open, the first holding `plumb.toml` is boarded,
+  and the answer names it. A client that shares none gets the folder it started `plumb mcp` in.
 
 A call that cannot run, such as a `plumb.toml` that does not parse, comes back as a message saying
 why and what to change. The current protocol revision and the earlier handshake revisions are both
