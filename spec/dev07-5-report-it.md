@@ -178,6 +178,9 @@ flowchart TD
     observed nothing
   * dev07-5-3-ur7 - nothing a run finds fails or halts it: every finding is on the board, the way a
     test report reports, so a pipeline decides what to do about it
+  * dev07-5-3-ur8 - a run that cannot start because another holds the project says so, names the
+    one that does, and exits as any run that derived no board; it is a run that did not happen and
+    never a finding on another
 
 #### System Requirements
   * dev07-5-3-sr1 - the page a person reads is what a run gives by default; the machine-readable
