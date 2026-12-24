@@ -133,32 +133,35 @@ flowchart TD
     — a commit, a checkout, a board — starts from their own source and not from a mutant
 
 #### System Requirements
-  * dev07-2-3-sr1 - exactly one site changes per mutant, enumerated from a fresh parse each
+  * dev07-2-3-sr01 - exactly one site changes per mutant, enumerated from a fresh parse each
     time, so a survivor means one difference
-  * dev07-2-3-sr2 - a mutation that changes nothing is never generated: a comparison flips to
+  * dev07-2-3-sr02 - a mutation that changes nothing is never generated: a comparison flips to
     its negation, a return swaps for a different value
-  * dev07-2-3-sr3 - the mutants are the adapter's own — no third-party engine, no version matrix
-  * dev07-2-3-sr4 - mutation edits the real source in place, which is what lets the tests run
+  * dev07-2-3-sr03 - the mutants are the adapter's own — no third-party engine, no version matrix
+  * dev07-2-3-sr04 - mutation edits the real source in place, which is what lets the tests run
     against the project as it is — its own imports, plugins and configuration
-  * dev07-2-3-sr5 - each mutant is loaded the way the project would load it, with nothing held
+  * dev07-2-3-sr05 - each mutant is loaded the way the project would load it, with nothing held
     over from the mutant before
-  * dev07-2-3-sr6 - a mutant the project cannot build is neither killed nor survived: no test ran,
+  * dev07-2-3-sr06 - a mutant the project cannot build is neither killed nor survived: no test ran,
     so none could notice it, and counting it as unnoticed would hand the reader a survivor with
     nothing to assert against. It is left out of the story's total and out of its survivors, and
     the run says how many it left out. Decided from the build of the mutant itself, not from which
     operator or which construct produced it, so the next construct that cannot be built is
     covered too
-  * dev07-2-3-sr7 - while a mutation run holds a project's source, no other run of that project
+  * dev07-2-3-sr07 - while a mutation run holds a project's source, no other run of that project
     starts: it says which run holds it and since when, and derives no board, because a board
     measured over a mutant is the silent failure this chapter exists to prevent
-  * dev07-2-3-sr8 - a parked original is put back only when the run that parked it has ended: a
+  * dev07-2-3-sr08 - a parked original is put back only when the run that parked it has ended: a
     run in progress is never recovered from under itself, and a run that has gone is never
     waited on, so a crashed run cannot wedge the project it died in
-  * dev07-2-3-sr9 - a branch whose guard declares a pattern binding for its body is mutated by
+  * dev07-2-3-sr09 - a branch whose guard declares a pattern binding for its body is mutated by
     making the guard never match, in a form that keeps the binding in scope, because negating it
-    takes the binding out of scope and the mutant cannot be built (`dev07-2-3-sr6`): the branch
+    takes the binding out of scope and the mutant cannot be built (`dev07-2-3-sr06`): the branch
     that is the dispatch of an event-driven class is then tested for the loss of its body, as any
     other branch is for the loss of its condition
+  * dev07-2-3-sr10 - the parked original is the file's own bytes and is restored byte for byte,
+    whatever its encoding and whatever the machine's default charset, so a recovery after a killed
+    run never rewrites an adopter's source
 
 #### Non-Functional Requirements
   * dev07-2-3-nfr1 - off by default because a mutant costs a test run and a project has
@@ -227,7 +230,7 @@ flowchart TD
 |---|---|
 | Mutant | A small mechanical change to the story's wired code — flip a comparison, negate a branch, swap a return — one site at a time. |
 | Killed / unnoticed | Killed if any citing test fails against it; unnoticed if every one passes. A run that never finishes counts as killed. |
-| Unbuildable mutant | A mutant whose source the project's compiler refuses, such as a negated condition that was the only place a pattern binding was declared. Not run, so not killed and not survived (`dev07-2-3-sr6`). |
+| Unbuildable mutant | A mutant whose source the project's compiler refuses, such as a negated condition that was the only place a pattern binding was declared. Not run, so not killed and not survived (`dev07-2-3-sr06`). |
 | Equivalent mutant | Semantically identical to the original; nothing can kill it, so its survival is a false positive. |
 | Run in progress | A run that has started and not ended, on this machine — told apart from one that died by the run being alive, never by the file it left. |
 | Parked original | The pre-mutation bytes of a file, kept beside the project while a mutant stands in for it; what an interrupted run recovers from. |

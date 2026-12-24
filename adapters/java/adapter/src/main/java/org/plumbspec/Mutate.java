@@ -130,7 +130,7 @@ public final class Mutate {
                 jobs.size(), (System.nanoTime() - started) / 1_000_000_000L);
 
         // A mutant the project would not build never ran. Left in, it was a survivor no test could
-        // kill, holding every story that scopes it under 100% (`dev07-2-3-sr6`). Counted once per
+        // kill, holding every story that scopes it under 100% (`dev07-2-3-sr06`). Counted once per
         // distinct mutant, which is how many there are, whatever number of stories share it.
         long unbuilt = jobs.stream().filter(job -> !job.built).count();
         if (unbuilt > 0)
@@ -175,7 +175,7 @@ public final class Mutate {
         final List<String> tests;
         Set<String> noticedBy = java.util.Collections.<String>emptySet();
         /** False once the project's compiler has refused this mutant. Nothing ran, so nothing
-         *  could notice it, and it belongs in no story's total (`dev07-2-3-sr6`). Decided by the
+         *  could notice it, and it belongs in no story's total (`dev07-2-3-sr06`). Decided by the
          *  build and by nothing about which operator or construct made it. */
         boolean built = true;
         /** The tests that actually evaluated the mutated expression. A story whose tests are all
@@ -313,7 +313,7 @@ public final class Mutate {
     private Set<String> noticedBy(Job job, Path build) throws Exception {
         byte[] original = Files.readAllBytes(job.file);
         Path rescue = build.resolve(RESCUE);
-        Text.write(rescue, job.file.toAbsolutePath() + "\n" + new String(original));
+        Rescue.park(build, job.file, original);
         try {
             Text.write(job.file, job.mutant.source());
             if (!compiles(job.file)) {

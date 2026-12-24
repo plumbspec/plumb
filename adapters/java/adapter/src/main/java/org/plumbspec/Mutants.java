@@ -248,7 +248,7 @@ public final class Mutants {
             if (from < 0 || to <= from) return;
             String written = source.substring(from, to);
             if (bindsWhenTrue(inner)) {
-                // **The guard that never matches, not its negation** (`dev07-2-3-sr9`). Negating
+                // **The guard that never matches, not its negation** (`dev07-2-3-sr09`). Negating
                 // `e instanceof Fill f` takes `f` out of scope in the body, so the mutant would not
                 // build and the dispatch of an event-driven class went untested. A conjunct that is
                 // always false keeps every binding the condition introduces in scope where it was,

@@ -1,4 +1,4 @@
-"""Two runs of one project at once (`dev07-3-2-sr3`, `dev07-2-3-sr7`, `dev07-2-3-sr8`, `dev07-5-3-ur8`).
+"""Two runs of one project at once (`dev07-3-2-sr3`, `dev07-2-3-sr07`, `dev07-2-3-sr08`, `dev07-5-3-ur8`).
 
 The run directory was keyed by the project's path alone, so a second board began over the first's
 run file and manifest, and a board begun during a mutation run restored the parked original from

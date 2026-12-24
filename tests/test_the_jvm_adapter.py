@@ -1045,6 +1045,57 @@ def test_inert_is_withheld_when_nothing_instrumented_the_surface(tmp_path):
 
 
 @needs_jvm
+@pytest.mark.parametrize("charset", ["UTF-8", "ISO-8859-1", "US-ASCII"])
+@pytest.mark.parametrize("encoding_of_the_source", ["utf-8", "latin-1"])
+@pytest.mark.proves("dev07-2-3", depth="component")
+def test_a_parked_original_comes_back_byte_for_byte(tmp_path, charset, encoding_of_the_source):
+    """Recovery after a killed run rewrote the adopter's source with the wrong characters.
+
+    The original was parked through `new String(bytes)`, which decodes with the machine's default
+    charset, and read back as UTF-8. Under a default that is not UTF-8 — a POSIX locale on a CI
+    container at the Java 8 floor — any non-ASCII byte came back as something else, and the next
+    board measured, and left behind, a source nobody wrote. Silent: it still compiles. The normal
+    path restores the bytes it read, which is why this only shows after a crash.
+
+    Both cases are asserted: a source in UTF-8 under a default that is not, and a source that is
+    not UTF-8 at all under one that is. Neither may depend on the machine.
+    """
+    from plumb.launch import _compiling_classpath
+
+    work = tmp_path / "w"
+    (work / "org" / "plumbspec").mkdir(parents=True)
+    (work / "org" / "plumbspec" / "Roundtrip.java").write_text(
+        "package org.plumbspec;\n"
+        "import java.nio.file.*;\n"
+        "public class Roundtrip {\n"
+        "  public static void main(String[] a) throws Exception {\n"
+        "    Path src = Paths.get(a[0]);\n"
+        "    byte[] original = Files.readAllBytes(src);\n"
+        "    Rescue.park(src.getParent(), src, original);\n"
+        "    Files.write(src, \"mutant\".getBytes(\"UTF-8\"));\n"
+        "    Rescue.restore(src.getParent());\n"
+        "    System.out.println(java.util.Arrays.equals(Files.readAllBytes(src), original));\n"
+        "  } }\n")
+    adapter = JAVA / "adapter" / "target" / "classes"
+    cp = _compiling_classpath(shutil.which("java"), f"{adapter}{os.pathsep}{work}")
+    assert subprocess.run(["javac", "-cp", cp, "-d", str(work),
+                           str(work / "org/plumbspec/Roundtrip.java")],
+                          capture_output=True).returncode == 0
+
+    source = tmp_path / "A.java"
+    source.write_bytes("class A { String s = \"caf\u00e9 \u2014 \u00fcber\"; }\n"
+                       .encode(encoding_of_the_source, errors="replace"))
+    done = subprocess.run(["java", f"-Dfile.encoding={charset}", "-cp", cp,
+                           "org.plumbspec.Roundtrip", str(source)],
+                          capture_output=True, text=True)
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "true", (
+        f"a parked {encoding_of_the_source} source came back different under a {charset} default: "
+        "the recovery rewrote the adopter's file")
+
+
+@needs_jvm
 @pytest.mark.proves("dev07-2-3", depth="standards-integration")
 def test_an_ordinary_board_puts_back_what_an_interrupted_mutation_left():
     """A mutant outlives the run that wrote it, and the next thing an adopter runs is a board.
@@ -1071,7 +1122,7 @@ def test_an_ordinary_board_puts_back_what_an_interrupted_mutation_left():
     assert declared, "Rescue no longer declares PARKED, and this test is guessing"
 
     # A run that died, as a killed one leaves it: its own directory, an owner whose process is
-    # gone, and the original parked inside (`dev07-2-3-sr8`). Each run has a directory of its own,
+    # gone, and the original parked inside (`dev07-2-3-sr08`). Each run has a directory of its own,
     # so this is no longer a file beside the next run's but a run the next one has to look for.
     gone = subprocess.Popen([sys.executable, "-c", "pass"])
     gone.wait()
