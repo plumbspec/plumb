@@ -43,7 +43,7 @@ class LaunchFailed(RuntimeError):
 
 class ProjectHeld(LaunchFailed):
     """Another run of this project is in progress and this one may not start beside it
-    (`dev07-2-3-sr7`). A run that did not happen — never a finding about the other one."""
+    (`dev07-2-3-sr07`). A run that did not happen — never a finding about the other one."""
 
 
 def produce(config: Config, *, pytest_args: list[str] | None = None,
@@ -320,7 +320,7 @@ def _scratch(config: Config, mutating: bool = False) -> Path:
     **One directory per run, never one per project** (`dev07-3-2-sr3`). Sharing one meant a second
     board began over the first's facts, and one begun during a mutation run restored the parked
     original from under it. A run that mutates says so, so a project is never measured over a
-    mutant (`dev07-2-3-sr7`); that is refused here, where every run begins, and `ProjectHeld` says
+    mutant (`dev07-2-3-sr07`); that is refused here, where every run begins, and `ProjectHeld` says
     who holds it and since when.
 
     Ended by :func:`_end_runs`, which every entry point calls on the way out.
@@ -345,7 +345,7 @@ def _latest(config: Config) -> Path | None:
 
 
 def _recover_dead(config: Config, say: Callable[[str], None]) -> None:
-    """Put back what a run that has gone left parked, and say which file (`dev07-2-3-sr8`).
+    """Put back what a run that has gone left parked, and say which file (`dev07-2-3-sr08`).
 
     Only from a run that ended or died. A run in progress is never recovered from under itself:
     its mutant is on disk because it is mid-way through using it, and restoring then loses that
@@ -493,7 +493,7 @@ def _java(config: Config, *, mutation: bool, report: Callable[[str], None] | Non
     manifest_path = work / "manifest.json"
     _clear_stale(manifest_path)
     # Before the suite, from runs that have gone: a mutant left by a killed run is silent, and an
-    # ordinary board is what an adopter runs next (`dev07-2-3-sr8`).
+    # ordinary board is what an adopter runs next (`dev07-2-3-sr08`).
     _recover_dead(config, say)
 
     java = shutil.which("java") or "java"

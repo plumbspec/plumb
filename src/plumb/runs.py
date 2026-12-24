@@ -1,4 +1,4 @@
-"""One directory per run, and who holds a project (`dev07-3-2-sr3`, `dev07-2-3-sr7`, `dev07-2-3-sr8`).
+"""One directory per run, and who holds a project (`dev07-3-2-sr3`, `dev07-2-3-sr07`, `dev07-2-3-sr08`).
 
 A project's run file, manifest and parked original used to live in one directory keyed by the
 project's path alone, so a second board began over the first's facts, and a board begun during a

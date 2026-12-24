@@ -4,6 +4,12 @@ What each release gives you, and what to change to take it.
 
 ## Unreleased
 
+- **A Java mutation run that was killed puts your source back byte for byte.** The original was parked
+  through the machine's default charset and read back as UTF-8, so on a JVM whose default is not
+  UTF-8, such as a POSIX locale in a CI container on Java 8 to 17, recovering from a killed run
+  rewrote any non-ASCII character in your source as something else. Silent: it still compiled.
+  A source file that is not UTF-8 at all came back wrong under any default. It now parks and restores
+  the file's own bytes. An ordinary run, which restores the bytes it read, was never affected.
 - **A branch that tests a type and binds it is now mutated.** On Java 16 or later,
   `if (e instanceof Fill f) { … f.price() … }` was negated into `if (!(e instanceof Fill f))`, which
   takes `f` out of scope, so the mutant could not be built and the branch went untested. In an
