@@ -181,3 +181,62 @@ def _prune(root: Path | str, keep_besides: Path) -> None:
             if d != keep_besides and gone(d) and not (d / PARKED).exists()]
     for old in done[:-KEEP] if len(done) > KEEP else []:
         shutil.rmtree(old, ignore_errors=True)
+
+
+# ---- the board a long-lived server keeps for a later question (`dev00-1-6-sr8`) -------------
+
+#: Where the boards the MCP server keeps live, beside the runs. One file per board, so a second
+#: board never begins over the first's, and a pointer saying which finished last.
+BOARDS = "boards"
+
+
+def _boards(root: Path | str) -> Path:
+    return project_dir(root) / BOARDS
+
+
+def kept_new(root: Path | str) -> Path:
+    """A path of this board's own to emit its manifest to. Nothing is written there yet."""
+    here = _boards(root)
+    here.mkdir(parents=True, exist_ok=True)
+    return here / f"{time.time_ns():020x}-{os.getpid()}.json"
+
+
+def kept_name(root: Path | str) -> str | None:
+    """Which board is published now. Taken when a board *begins*, so a failure can tell whether
+    anything finished while it ran."""
+    try:
+        return (_boards(root) / LATEST).read_text().strip() or None
+    except OSError:
+        return None
+
+
+def keep(root: Path | str, board: Path) -> None:
+    """Publish a finished board whole, and make it the one `story` reads.
+
+    The pointer is replaced rather than written in place, so a reader sees the old board or the
+    new one and never half of either. Boards older than the last few are pruned.
+    """
+    here = _boards(root)
+    scratch = here / f".{LATEST}.{os.getpid()}"
+    scratch.write_text(board.name)
+    os.replace(scratch, here / LATEST)
+    old = sorted(f for f in here.glob("*.json") if f != board)
+    for stale in old[:-KEEP] if len(old) > KEEP else []:
+        stale.unlink(missing_ok=True)
+
+
+def kept(root: Path | str) -> Path | None:
+    """The last board to finish, or ``None``."""
+    name = kept_name(root)
+    one = _boards(root) / name if name else None
+    return one if one is not None and one.is_file() else None
+
+
+def unkeep_if_unchanged(root: Path | str, began: str | None) -> None:
+    """A board that could not run leaves no older board to be read as the last.
+
+    Only if nothing was published since it began: another board finishing meanwhile is a newer
+    answer than this failure, and erasing it would hide a board that succeeded.
+    """
+    if kept_name(root) == began:
+        (_boards(root) / LATEST).unlink(missing_ok=True)

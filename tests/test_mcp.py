@@ -432,3 +432,30 @@ def test_the_board_is_of_the_folder_the_client_has_open_wherever_the_server_star
     assert answers[1]["result"]["isError"] is False, _text(answers[1])
     assert "APP-1" in _text(answers[1])
     assert (Path(root) / "ran.txt").read_text() == "x"
+
+
+@pytest.mark.proves("dev00-1-6", depth="wiring")
+def test_each_board_the_server_runs_is_kept_whole_and_story_reads_the_last(monkeypatch, tmp_path):
+    """`dev00-1-6-sr8`: a second board never overwrote the first's file, and a board that could not
+    run left the earlier one to be read back as though it were the last."""
+    from plumb import runs
+
+    root = project(tmp_path, COUNTED)
+    monkeypatch.syspath_prepend(root + "/src")
+    monkeypatch.chdir(root)
+    call = lambda n, name, **args: _request(n, "tools/call", {"name": name, "arguments": {"project": root, **args}})
+    _serve(monkeypatch, call(1, "board"), call(2, "board"))
+
+    kept = sorted(f for f in (runs.project_dir(root) / "boards").iterdir() if f.suffix == ".json")
+    assert len(kept) == 2, f"two boards, and {len(kept)} kept — the second began over the first"
+
+    told = _serve(monkeypatch, call(3, "story", id="APP-1"))[3]
+    assert told["result"]["isError"] is False, _text(told)
+
+    # A board that cannot run, for a reason about the run: a test module that will not import.
+    broken = next(Path(root).glob("test_*.py"))
+    broken.write_text("this is not python (\n")
+    answers = _serve(monkeypatch, call(4, "board"), call(5, "story", id="APP-1"))
+    assert answers[4]["result"]["isError"] is True
+    assert answers[5]["result"]["isError"] is True and "call `board` first" in _text(answers[5]), (
+        "story answered from a board older than the one that just failed")

@@ -336,13 +336,11 @@ def _run_cli(argv: list[str]) -> tuple[int, str, str]:
     return code, printed.getvalue(), said.getvalue()
 
 
-def _kept_manifest(project: str) -> Path:
-    """Where the board this server ran for a project leaves its manifest: beside the run's own
-    scratch, outside the project, as the command keeps it (`dev00-1-2`)."""
+def _project_root(project: str) -> Path:
+    """The folder a project's boards are kept under, outside it (`dev00-1-1`)."""
     from plumb.config import Config
-    from plumb.launch import _runs_dir
 
-    return _runs_dir(Config.find(project)) / "board-manifest.json"
+    return Config.find(project).root
 
 
 def _cannot(code: int, said: str) -> str:
@@ -354,29 +352,38 @@ def _board(arguments: dict) -> tuple[str, bool]:
     from plumb.cli import EXIT_CANNOT_BOARD
     from plumb.config import InvalidConfig
 
+    from plumb import runs
+
     project = arguments.get("project", ".")
     try:
-        kept = _kept_manifest(project)
+        root = _project_root(project)
     except InvalidConfig as bad:
         return f"Plumb could not read the project at {project}: {bad}", True
+    # This board's own file, published whole when it finishes (`dev00-1-6-sr8`): a second board
+    # never begins over this one's, and `story` reads the last to finish.
+    began, kept = runs.kept_name(root), runs.kept_new(root)
     argv = ["board", "--project", project, "--emit-manifest", str(kept)]
     if arguments.get("scope"):
         argv += ["--scope", arguments["scope"]]
     code, printed, said = _run_cli(argv)
-    if code == EXIT_CANNOT_BOARD or not printed.strip():
+    if code == EXIT_CANNOT_BOARD or not printed.strip() or not kept.is_file():
+        runs.unkeep_if_unchanged(root, began)
         return _cannot(code, said), True
+    runs.keep(root, kept)
     return printed.rstrip("\n"), False
 
 
 def _story(arguments: dict) -> tuple[str, bool]:
     from plumb.config import InvalidConfig
 
+    from plumb import runs
+
     project, wanted = arguments.get("project", "."), arguments["id"]
     try:
-        kept = _kept_manifest(project)
+        kept = runs.kept(_project_root(project))
     except InvalidConfig as bad:
         return f"Plumb could not read the project at {project}: {bad}", True
-    if not kept.is_file():
+    if kept is None:
         return (f"no board has been run for {project} yet — call `board` first; `story` reads the "
                 "last board and runs nothing"), True
     code, printed, said = _run_cli(["board", "--json", "--manifest", str(kept), "--project", project])
