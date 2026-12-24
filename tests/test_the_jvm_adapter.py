@@ -289,6 +289,38 @@ def mutated_board():
 
 
 @needs_jvm
+@pytest.mark.proves("dev07-2-3", depth="component")
+def test_a_mutant_the_project_cannot_build_is_in_no_total(mutated):
+    """A mutant the compiler refuses was scored as one no test noticed.
+
+    `swap-return` reads its replacement off the method's declared return type, so a `return` inside
+    a lambda in a `boolean` method becomes `!("x")` — which does not build. The same happens to a
+    negated `instanceof` pattern, whose binding goes out of scope (21 sites in one adopter's
+    codebase). No test ran, so none could notice it, and it was named as a survivor with nothing to
+    assert against and held the story's ratio under 100% however strong its tests became.
+
+    The sample's `App#ready` has the lambda case, which builds on the floor. The decision is
+    asserted off the build, not off the operator, so the pattern case is the same case.
+    """
+    named = [one for story in mutated["stories"].values() if story.get("mutation")
+             for one in story["mutation"]["survivors"] if one["where"].endswith("#ready")]
+    lambda_line = next(i for i, line in enumerate(
+        (JAVA / "sample" / "App.java").read_text().splitlines(), 1) if "return \"x\"" in line)
+    assert not [one for one in named if one["line"] == lambda_line], (
+        "a mutant that does not build is named as a survivor, which sends the reader to write an "
+        f"assertion for code that never ran: {named}")
+    assert re.search(r"would not (compile|build)", mutated["out"]), (
+        "the run printed nothing about the mutant it could not build")
+    assert re.search(r"\d+ mutants? (would not|could not) \w+ .*not counted", mutated["out"]), (
+        "and it has to say how many it left out of the totals, or the denominator moved silently")
+    for sid, story in mutated["stories"].items():
+        fact = story.get("mutation")
+        if fact:
+            assert fact["killed"] + fact["survived"] == fact["total"], (
+                f"{sid}: killed and survived no longer add up to the total")
+
+
+@needs_jvm
 @pytest.mark.proves("dev07-1-4", depth="unit")
 def test_a_test_that_touches_no_production_code_reads_untouched(mutated_board):
     """The surface is watched for every test now, so `inert` is answerable for every test.

@@ -26,7 +26,7 @@ PARITY = Path(__file__).parent / "sample_parity"
 #: name. Written out rather than derived, because a rule that transforms one into the other would
 #: be a rule that could make a difference disappear.
 SPELLING = {"handle_request": "handleRequest", "work": "work",
-            "dense": "dense", "sparse": "sparse"}
+            "dense": "dense", "sparse": "sparse", "ready": "ready"}
 
 
 def _members(edges, separator):
@@ -59,7 +59,8 @@ def test_the_python_recorder_draws_members_of_one_module():
     surface = ProductionSurface.of(PARITY, entry_points=("sample_parity:handle_request",))
     drawn = _members(trace_call(surface, lambda: sample_parity.handle_request(2)).edges, ":")
 
-    assert drawn == {("handle_request", "work"), ("work", "dense"), ("work", "sparse")}
+    assert drawn == {("handle_request", "work"), ("work", "dense"), ("work", "sparse"),
+                     ("work", "ready")}
 
 
 @needs_jvm

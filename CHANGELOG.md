@@ -4,6 +4,15 @@ What each release gives you, and what to change to take it.
 
 ## Unreleased
 
+- **A mutant your project cannot build is no longer counted against you.** Java mutation counts
+  only the mutants that compiled and ran. One the compiler refuses is left out of every story's
+  total and out of its survivors, and the run says how many it left out:
+  `3 mutants would not compile and are not counted in any story's total`. Two cases that did this
+  are a negated `if (o instanceof Foo f)`, where `f` goes out of scope, and a `return` inside a
+  lambda in a `boolean` method, which is swapped for `!("x")`. Each was an unkillable survivor that
+  held its story under 100%. The rule is the build's, not a list of constructs, so a case nobody
+  has met yet is covered. **Expect killed-out-of-total to rise on a project that had any;** compare
+  ratios only within one version. A story left with no built mutant reports no score, not a zero.
 - **`plumb --help` and the README no longer carry the paragraph about plumbspec's services.** The
   command and its documentation describe the tool; the pointer to enrolling is still said where a
   push has nowhere to go.
