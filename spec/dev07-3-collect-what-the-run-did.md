@@ -143,6 +143,9 @@ flowchart TD
   * dev07-3-2-sr1 - the manifest is kept outside the project's tree and begins empty every run,
     so no run reads another run's facts
   * dev07-3-2-sr2 - the document declares the schema shape it was written against
+  * dev07-3-2-sr3 - two runs of one project at once never read or overwrite each other's run
+    file, manifest, parked original or progress, so each board answers for its own run and no
+    other, whether they run side by side or one waits for the other
 
 #### Non-Functional Requirements
 
