@@ -70,6 +70,11 @@ data. An adapter is "done" (by Plumb's own gates) when each is proven against a 
    an adapter reports it as absent rather than inventing one. Because it rides the citation rather than
    the test, one test citing two stories may carry two different refs, which is the point.
 
+   **An adapter also answers what its tests cite without running them** (`plumb board --cited`).
+   The launcher hands it a `cited` fact in the run file and it writes `cited.txt` beside the
+   manifest path, one id a line, sorted, and runs no test. A file that is absent says *could not
+   read*, which is a different answer from an empty one: *cites nothing*.
+
 2. **`collect_archetypes()` → [(story_id, archetype)]** where archetype ∈ {behavioral, structural},
    **defaulting to behavioral.**
    Not read from the run. It reports what kind of claim each story makes, which

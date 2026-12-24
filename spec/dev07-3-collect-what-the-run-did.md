@@ -48,6 +48,7 @@ flowchart TD
 | dev07-3-1-inf12 | Out | `citation.about` | optional | authored |
 | dev07-3-1-inf13 | Out | `adapter.floor` | yes | authored |
 | dev07-3-1-inf14 | Out | `citation.case` | optional | authored |
+| dev07-3-1-inf15 | Out | `cited` | optional | derived |
 
 #### User Requirements
   * dev07-3-1-ur01 - the minimum citation is test, depth and result; an adapter that knows nothing
@@ -80,6 +81,9 @@ flowchart TD
     their own version back rather than a fault that looks like their project's
   * dev07-3-1-ur15 - a test that runs one of a story's cases, kept with the spec, names that case
     beside the story it proves, so the citation says which input its result is for
+  * dev07-3-1-ur16 - what the project's tests cite can be read without running them, as one list
+    of the subjects cited, in the same machine-readable form the board gives; it is how another
+    tool learns what is cited without owning a second reader of citations
 
 #### System Requirements
   * dev07-3-1-sr1 - the floor is held by reading what the adapter ships, in that language's own
@@ -91,6 +95,10 @@ flowchart TD
   * dev07-3-1-sr4 - a case is read where the runner puts it: off the parameter a test was handed,
     where the observer sees parameters; and where a runner hands over only names, off the name it
     gives one row of a parametrized test, as the first argument there named for a case's kind
+
+  * dev07-3-1-sr5 - reading what is cited runs no test and carries no result, depth or verdict; an
+    adapter that cannot read citations without a run says so, and reports no list rather than an
+    empty one, because *cites nothing* and *could not read* are different answers
 
 #### Non-Functional Requirements
   * dev07-3-1-nfr1 - the adapter records facts and stamps no verdict, so it can neither grant

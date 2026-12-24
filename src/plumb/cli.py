@@ -674,6 +674,31 @@ def cmd_board(args) -> int:
         raise
 
 
+def _cited(args) -> int:
+    """`board --cited`: what the tests cite, from each adapter, with no test run (`dev07-3-1-ur16`).
+
+    The output is the board's own pair of forms — `--json` for a machine, lines for a person — and
+    stdout carries only the answer. No answer writes nothing there (`dev07-3-1-sr5`).
+    """
+    import json
+
+    from plumb.config import Config, InvalidConfig
+    from plumb.launch import LaunchFailed, cited
+
+    try:
+        found = cited(Config.find(args.project or "."), pytest_args=args.pytest_args,
+                      report=lambda line: print(line, file=sys.stderr, flush=True))
+    except (LaunchFailed, InvalidConfig) as bad:
+        print(f"{bad}", file=sys.stderr)
+        return EXIT_CANNOT_BOARD
+    if args.json:
+        print(json.dumps({"cited": found}, indent=2))
+    else:
+        for one in found:
+            print(one)
+    return EXIT_OK
+
+
 def _board(args) -> int:
     """Run the adapter, derive, emit, and note what was asked.
 
@@ -684,6 +709,8 @@ def _board(args) -> int:
     produce is the only way to *demonstrate* that rather than assert it. It is also the seam every
     future adapter arrives through — a Java adapter emits this file and nothing else.
     """
+    if getattr(args, "cited", False):
+        return _cited(args)
     import contextlib
 
     from plumb.core.board import Board, natural_key
@@ -1001,6 +1028,11 @@ def build_parser() -> argparse.ArgumentParser:
     board = groups.add_parser("board", help="derive and emit the board from a test run")
     board.add_argument("--json", action="store_true",
                        help="emit machine-readable JSON instead of the text board")
+    board.add_argument("--cited", action="store_true",
+                       help="list the subjects the project's tests cite, reading them without "
+                            "running any (one id a line, or JSON with --json). No list and exit "
+                            "2 when an adapter cannot read them: an empty list means the tests "
+                            "cite nothing")
     board.add_argument("--manifest", metavar="FILE", action="append",
                        help="derive from a manifest file instead of running the tests — how a "
                             "run from another language gets a board")

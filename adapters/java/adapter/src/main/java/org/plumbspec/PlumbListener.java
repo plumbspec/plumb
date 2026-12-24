@@ -264,7 +264,7 @@ public final class PlumbListener implements TestExecutionListener {
     }
 
     /** The citations of one kind a test declares, class-level ones included. */
-    private <A extends java.lang.annotation.Annotation> List<A> citationsOn(
+    static <A extends java.lang.annotation.Annotation> List<A> citationsOn(
             TestIdentifier id, Class<A> kind) {
         Object source = id.getSource().orElse(null);
         if (!(source instanceof MethodSource)) return java.util.Collections.emptyList();

@@ -81,6 +81,94 @@ def produce(config: Config, *, pytest_args: list[str] | None = None,
     return _scope(config, merge(*produced), report), tuple(absent), tuple(blind)
 
 
+def cited(config: Config, *, pytest_args: list[str] | None = None,
+          report: Callable[[str], None] | None = None) -> list[str]:
+    """The subjects the project's tests cite, read by each declared adapter and run by none
+    (`dev07-3-1-ur16`).
+
+    One list for the project, whatever it is written in. **An adapter that cannot read raises**
+    (`dev07-3-1-sr5`): a list assembled from the adapters that could would read as the whole of
+    what is cited, so the caller is told it has no answer instead of being handed part of one.
+    """
+    found: set[str] = set()
+    for one in config.adapters():
+        if one.adapter == PYTHON:
+            found.update(_cited_python(one, pytest_args or [], report))
+        elif one.adapter == JAVA:
+            found.update(_cited_java(one, report))
+        elif one.adapter == DOTNET:
+            found.update(_cited_dotnet(one, report))
+        else:
+            raise LaunchFailed(f"no adapter named {one.adapter!r}")
+    return sorted(found)
+
+
+def _read_cited(path: Path, who: str, work: Path) -> list[str]:
+    """An adapter's `cited.txt`, which exists only if it finished reading."""
+    if not path.is_file():
+        raise LaunchFailed(f"the {who} adapter could not read what the tests cite — nothing "
+                           f"was written at {path}; see {work}")
+    return [line for line in path.read_text().splitlines() if line]
+
+
+def _cited_python(config: Config, pytest_args: list[str],
+                  report: Callable[[str], None] | None) -> list[str]:
+    interpreter = _interpreter(config)
+    say = report or (lambda line: None)
+    work = _scratch(config)
+    manifest_path = work / "manifest.json"
+    (work / "cited.txt").unlink(missing_ok=True)
+    run_file = runfile.write(config, work / RUN_FILE, pytest_args=tuple(pytest_args),
+                             surface=False, cited=True)
+    done = subprocess.run(
+        [str(interpreter), "-m", "plumb.adapters.python", str(run_file), str(manifest_path)],
+        cwd=config.root, env={**os.environ, "PYTHONPATH": _subprocess_path(config, say)},
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if done.returncode != 0:
+        print(done.stdout[-3000:], file=sys.stderr)
+        raise LaunchFailed(
+            f"the Python adapter could not read what the tests cite under {interpreter} "
+            f"(exit {done.returncode})")
+    return _read_cited(work / "cited.txt", "Python", work)
+
+
+def _cited_java(config: Config, report: Callable[[str], None] | None) -> list[str]:
+    options = config.options
+    work = ((config.root / options["work"]).resolve() if options.get("work")
+            else _scratch(config))
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "cited.txt").unlink(missing_ok=True)
+    classpath = _classpath(config)
+    tests_root, _ = _test_roots(config, options)
+    runfile.write(config, work / RUN_FILE, surface=False, cited=True)
+    done = subprocess.run(
+        [shutil.which("java") or "java", "-cp", classpath, "org.plumbspec.PlumbRunner",
+         str(tests_root), str(work / "manifest.json"), str(work / RUN_FILE)],
+        cwd=config.root, capture_output=True, text=True, timeout=SUITE_TIMEOUT)
+    if done.returncode != 0:
+        print((done.stdout + done.stderr)[-3000:], file=sys.stderr)
+        raise LaunchFailed(
+            f"the Java adapter could not read what the tests cite (exit {done.returncode})")
+    return _read_cited(work / "cited.txt", "Java", work)
+
+
+def _cited_dotnet(config: Config, report: Callable[[str], None] | None) -> list[str]:
+    built = _dotnet_tests(config)
+    work = _scratch(config)
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "cited.txt").unlink(missing_ok=True)
+    collector, _ = _dotnet_adapter(_engine_platform().rid, lambda line: print(line, file=sys.stderr))
+    done = subprocess.run(
+        [shutil.which("dotnet") or "dotnet", collector, "cited", str(built),
+         str(work / "cited.txt")],
+        cwd=config.root, capture_output=True, text=True, timeout=SUITE_TIMEOUT)
+    if done.returncode != 0:
+        print((done.stdout + done.stderr)[-3000:], file=sys.stderr)
+        raise LaunchFailed(
+            f"the .NET adapter could not read what the tests cite (exit {done.returncode})")
+    return _read_cited(work / "cited.txt", ".NET", work)
+
+
 def _run_adapter(config: Config, pytest_args: list, mutation: bool,
                  report: Callable[[str], None] | None,
                  *, tests: bool = False) -> tuple[Manifest, bool]:

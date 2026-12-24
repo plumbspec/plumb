@@ -13,7 +13,7 @@ options. The options matter less than **how they fit together** — most confusi
 knowing which ones cancel each other out.
 
     plumb --version
-    plumb board      [--json] [--manifest FILE] [--emit-manifest FILE] [--mutation] [--survivors] [--tests] [--scope NS] [--project DIR]
+    plumb board      [--json] [--manifest FILE] [--emit-manifest FILE] [--mutation] [--survivors] [--tests] [--cited] [--scope NS] [--project DIR]
                      [--series FILE [--push] [--enrolment FILE]]
     plumb init       [--project DIR]
     plumb footprint  [--project DIR]
@@ -85,6 +85,7 @@ Runs your tests, watches your production code, and prints what each story's stat
 | `--mutation` | also check the tests would notice if the code changed. Only proven stories are mutated; the rest read `mutation: null`. **It edits your source files in place** while it runs and puts each back — see [what mutation does to your files](what-to-expect.md#what-mutation-does-to-your-files). In `--json`, each story's `mutation` carries `total`, `killed`, `survived`, `unreached` and a `survivors` list of `{operator, where, file, line, reached}`. **`unreached` counts survivors no citing test evaluated** — scope is per method, so a story gets mutants on paths its tests never enter, and those could not have been killed by any assertion. A ratio that mixes them answers neither question. **It is `null` — not reported — whenever any survivor's `reached` is `null`**, which is every Python survivor: the Python adapter does not observe reach, and `0` would claim every survivor was reached. The text board says `never reached: not reported` |
 | `--survivors` | after the board, list the mutants no test noticed — once each, as `file:line  operator · where  (ORD-1, ORD-4)`, naming the stories whose tests missed it (the first eight, then how many more). Off by default: a survivor sits in every story that reached its method, so printing them per story repeats one work item many times and buries the verdicts |
 | `--tests` | list every citing test and what it grounded, one line each on stderr — `python: grounded    tests/test_orders.py::test_wired`, and `java: …` for a JVM run — instead of counting them. Off by default: on a mature suite the citing tests are a small minority, so the recital buries the verdict — the board's output should scale with the spec, not with the suite. Turn it on when a board is not what you expected and you need the per-test fact |
+| `--cited` | list the subjects your tests cite, **running none of them**: one id a line, or with `--json` `{"cited": ["ORD-1", "ORD-2"]}`. It is how another tool, goldspec for one, learns what is cited without reading your tests itself. The list is each language's own adapter's reading, so a Python mark, a JUnit `@Proves` and a .NET `[Proves]` all count. An empty list (`{"cited": []}`) means your tests cite nothing. When an adapter cannot read them — a test file that does not collect, a missing build — there is **no list and exit `2`**, never an empty one. Needs the same build the board does: Java's compiled test classes, .NET's built test assembly |
 | `--scope NAMESPACE` | show only stories whose id begins with NAMESPACE |
 | `--project DIR` | read `plumb.toml` from somewhere other than here. With `--manifest`, `plumb.toml` is read **only** when `--project` is given — see below |
 | `--series FILE` | also append what this run **changed** to a series — the history a manifest deliberately is not. Opt-in and never a side effect. An unchanged run appends no transitions, only a marker recording that the run happened. Written whichever way the board is printed, text or `--json`, from a run or from `--manifest` |
@@ -291,7 +292,7 @@ silence you are looking at can be told from a state you have not reached.
 
 | Code | Means |
 |---|---|
-| `0` | a board was derived from a run that observed tests |
+| `0` | a board was derived from a run that observed tests, or `--cited` read its list |
 | `2` | Plumb could not produce a board at all — bad config, an unreadable `--manifest`, or **the test session never finished** (a collection error, a usage error, an interrupted run) |
 | `3` | **no tests were observed**, so there was nothing to derive from |
 

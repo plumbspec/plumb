@@ -2,6 +2,14 @@
 
 What each release gives you, and what to change to take it.
 
+## Unreleased
+
+- **`plumb board --cited` lists what your tests cite, without running them.** One id a line, or
+  with `--json` `{"cited": ["ORD-1", "ORD-2"]}`. Python, Java and .NET each answer from their own
+  adapter, so another tool, such as goldspec, asks plumb what is cited instead of reading your
+  tests itself. `{"cited": []}` means your tests cite nothing. When an adapter cannot read them, a
+  test file that does not collect for example, there is no list and the exit code is `2`.
+
 ## 0.10.0 — the board as an agent's tool
 
 **The board as an agent's tool is pre-alpha: try it, and expect it to change.** `plumb mcp`
