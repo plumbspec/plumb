@@ -1306,7 +1306,9 @@ def _process_tree(root: int) -> list[int]:
     try:
         table = subprocess.run(["ps", "-eo", "pid=,ppid="], capture_output=True, text=True,
                                timeout=10).stdout.splitlines()
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError, KeyboardInterrupt):
+        # A second Ctrl-C while the tree is being read must not abandon the stop: the runner alone
+        # is still better than nothing, and the caller signals the one it was given regardless.
         return []
     parents: dict[int, list[int]] = {}
     for line in table:
@@ -1378,7 +1380,8 @@ def _run_tree(command: list[str], *, cwd: Path, stdout, timeout: float) -> int:
 
 
 def _stop_and_restore(child, work: Path, say: Callable[[str], None]) -> None:
-    """Take a child JVM down, then put back whatever it had parked a mutant over.
+    """Take a child down with everything it started, then put back whatever it had parked a
+    mutant over. The child is the JVM, or the Python adapter.
 
     The JVM is stopped *first*: a process still running can write the mutant again after the
     original is back. It is asked, then told, because a suite holding a non-daemon executor does not
@@ -1386,12 +1389,11 @@ def _stop_and_restore(child, work: Path, say: Callable[[str], None]) -> None:
     the interrupted user is not left to find a rewritten source with `git status`.
     """
     if child is not None and child.poll() is None:
-        child.terminate()
-        try:
-            child.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            child.kill()
-            child.wait()
+        # The whole tree (`dev07-1-3-ur12`): a test that started a process of its own, and the pytest
+        # that judges each mutant, are the child's children, and stopping only the child hands them
+        # to init to run on against the source about to be put back.
+        _stop_tree(child)
+        child.wait()
     recovered = restore(work)
     if recovered is not None:
         say(RECOVERED.format(path=recovered))
@@ -1403,14 +1405,18 @@ def _run(java: str, args: list[str], *, cwd: Path, say, what: str, stream: bool 
     # `stream` still means "let it through as it happens", but onto stderr — never stdout, which
     # is the channel the board is emitted on.
     stop, watcher = _heartbeat(what, say, progress, unit)
+    child = subprocess.Popen([java, *args], cwd=cwd, text=True,
+                             stdout=sys.stderr if stream else subprocess.PIPE,
+                             stderr=None if stream else subprocess.PIPE)
     try:
-        completed = subprocess.run([java, *args], cwd=cwd, text=True, capture_output=not stream,
-                                   **({} if not stream else {"stdout": sys.stderr}))
+        out, err = child.communicate()
+        completed = subprocess.CompletedProcess(child.args, child.returncode, out, err)
     except KeyboardInterrupt:
-        # `subprocess.run` kills the JVM on the way out, and a killed JVM runs no `finally`, so the
-        # mutant it had written stays in the adopter's tree unless it is put back here.
-        if restore_in is not None:
-            _stop_and_restore(None, restore_in, say)
+        # A killed JVM runs no `finally`, so the mutant it had written stays in the adopter's tree
+        # unless it is put back here — and the tree is stopped, not the JVM alone: the mutation
+        # runner starts a compile and a JVM for every mutant, one level below it, and the one in
+        # flight was left to init (`dev07-1-3-ur12`).
+        _stop_and_restore(child, restore_in, say) if restore_in is not None else _stop_tree(child)
         raise
     finally:
         stop.set()

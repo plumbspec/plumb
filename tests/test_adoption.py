@@ -174,23 +174,22 @@ def test_the_installed_artifact_says_which_version_it_is(capsys):
 
 
 @pytest.mark.proves("dev07-1-4", depth="component")
-def test_a_failed_helper_reports_why_and_not_only_that_it_failed(monkeypatch):
+def test_a_failed_helper_reports_why_and_not_only_that_it_failed():
     """`dev07-1-4` is degrade-and-surface, and half of it was missing. A consumer's first cold CI run
     reported `observer failed (1)` and nothing else. The JVM had already written its exception to
     stderr — this captured it and never read it — so the one artifact naming the cause was
     produced and thrown away, on a runner whose workspace leaves with it. Diagnosing it meant
     reconstructing the run by hand, off the machine that had been told the answer."""
-    import subprocess
-
     from plumb import launch
 
     trace = ('Exception in thread "main" java.io.IOException: could not attach to the observed '
              'JVM at 127.0.0.1:58657\n\tat org.plumbspec.Observer.attach(Observer.java:309)')
-    monkeypatch.setattr(launch.subprocess, "run",
-                        lambda *a, **k: subprocess.CompletedProcess(a[0], 1, "", trace))
+    # A real child that fails the way the JVM did — the exception on stderr, exit 1 — rather than a
+    # stand-in for the call that runs it, so the test holds however the launcher starts it.
     said = []
 
-    launch._run("java", [], cwd=Path("."), say=said.append, what="observer")
+    launch._run(sys.executable, ["-c", f"import sys; sys.stderr.write({trace!r}); sys.exit(1)"],
+                cwd=Path("."), say=said.append, what="observer")
 
     assert any("observer failed (1)" in line for line in said), "the failure must not be silent"
     assert any("could not attach" in line for line in said), "the reason was captured and dropped"
