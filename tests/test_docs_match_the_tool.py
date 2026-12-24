@@ -544,3 +544,20 @@ def test_every_page_carries_the_front_matter_the_docs_index_is_built_from():
         if not fields.get("summary", "").strip():
             wrong.append(f"{page.name}: no summary")
     assert not wrong, wrong
+
+
+@pytest.mark.proves("dev00-1-1", depth="unit")
+def test_help_says_board_runs_the_tests():
+    """A reader of `--help`, an agent choosing how to run a project's tests, learns that `board` is
+    the test run and not a report on one: its own line and the tagline both say it runs them."""
+    from plumb import cli
+
+    parser = cli.build_parser()
+    said = {}
+    for name, text in _help_texts(parser):
+        said.setdefault(name, []).append(text)
+    assert any("runs your tests" in text for text in said["plumb"]), said["plumb"]
+    board = [text for text in said["plumb board"] if text]
+    assert board and board[0].startswith("run the tests"), board
+    assert not any("from a test run" in text for text in board), \
+        "that reads as input to a run that was done"

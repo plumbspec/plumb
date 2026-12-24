@@ -1015,7 +1015,7 @@ def _channel() -> str:
 def build_parser() -> argparse.ArgumentParser:
     """``plumb <group> <command>`` — the board and friction capture. The nesting was added
     before it was needed, so that gaining a second group moved no existing command."""
-    parser = argparse.ArgumentParser(prog="plumb", description="Plumb — proof that a story is done",
+    parser = argparse.ArgumentParser(prog="plumb", description="Plumb — runs your tests, says which stories they prove",
                                      epilog=SERVICES,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     # `dev00-1-1`. The first thing anyone does with an unfamiliar tool is ask what it is, and until
@@ -1025,7 +1025,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"plumb {__version__}{_channel()}")
     groups = parser.add_subparsers(dest="group", required=True)
 
-    board = groups.add_parser("board", help="derive and emit the board from a test run")
+    board = groups.add_parser("board", help="run the tests, report which stories they prove")
     board.add_argument("--json", action="store_true",
                        help="emit machine-readable JSON instead of the text board")
     board.add_argument("--cited", action="store_true",
@@ -1077,7 +1077,7 @@ def build_parser() -> argparse.ArgumentParser:
     board.add_argument("--enrolment", help=ENROLMENT_HELP)
     board.set_defaults(func=cmd_board)
 
-    init = groups.add_parser("init", help="set a project up to run a board")
+    init = groups.add_parser("init", help="set a project up for plumb board")
     init.add_argument("--project", metavar="DIR", default=".",
                       help="the project to write plumb.toml into (default: this directory)")
     init.set_defaults(func=cmd_init)
