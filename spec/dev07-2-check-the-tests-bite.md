@@ -136,6 +136,12 @@ flowchart TD
     against the project as it is — its own imports, plugins and configuration
   * dev07-2-3-sr5 - each mutant is loaded the way the project would load it, with nothing held
     over from the mutant before
+  * dev07-2-3-sr6 - a mutant the project cannot build is neither killed nor survived: no test ran,
+    so none could notice it, and counting it as unnoticed would hand the reader a survivor with
+    nothing to assert against. It is left out of the story's total and out of its survivors, and
+    the run says how many it left out. Decided from the build of the mutant itself, not from which
+    operator or which construct produced it, so the next construct that cannot be built is
+    covered too
 
 #### Non-Functional Requirements
   * dev07-2-3-nfr1 - off by default because a mutant costs a test run and a project has
@@ -180,6 +186,9 @@ flowchart TD
   * dev07-2-4-ur7 - a count nobody measured is reported as not reported, never as 0: where the run
     did not say whether a survivor was reached, how many went unreached is not reported, because a
     0 there claims every survivor was reached
+  * dev07-2-4-ur8 - the total is the mutants that were run: one the project could not build is in
+    no story's total, and a story left with none reports nothing, as `dev07-2-4-ur2` says, never a
+    zero
 
 #### System Requirements
   * dev07-2-4-sr1 - the proportion is checked at the manifest's edge: more killed than run is
@@ -199,6 +208,7 @@ flowchart TD
 |---|---|
 | Mutant | A small mechanical change to the story's wired code — flip a comparison, negate a branch, swap a return — one site at a time. |
 | Killed / unnoticed | Killed if any citing test fails against it; unnoticed if every one passes. A run that never finishes counts as killed. |
+| Unbuildable mutant | A mutant whose source the project's compiler refuses, such as a negated condition that was the only place a pattern binding was declared. Not run, so not killed and not survived (`dev07-2-3-sr6`). |
 | Equivalent mutant | Semantically identical to the original; nothing can kill it, so its survival is a false positive. |
 | Parked original | The pre-mutation bytes of a file, kept beside the project while a mutant stands in for it; what an interrupted run recovers from. |
 | Mutation scope | The qualified names a story's tests were seen to run under an entry point — what gets mutated, and nothing wider. |

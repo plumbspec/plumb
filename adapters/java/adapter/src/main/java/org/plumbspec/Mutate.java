@@ -123,6 +123,14 @@ public final class Mutate {
         System.out.printf("  %d distinct mutants run in %ds%n",
                 jobs.size(), (System.nanoTime() - started) / 1_000_000_000L);
 
+        // A mutant the project would not build never ran. Left in, it was a survivor no test could
+        // kill, holding every story that scopes it under 100% (`dev07-2-3-sr6`). Counted once per
+        // distinct mutant, which is how many there are, whatever number of stories share it.
+        long unbuilt = jobs.stream().filter(job -> !job.built).count();
+        if (unbuilt > 0)
+            System.out.printf("  %d mutant%s would not compile and %s not counted in any story's total%n",
+                    unbuilt, unbuilt == 1 ? "" : "s", unbuilt == 1 ? "is" : "are");
+
         // Each story judged by ITS OWN tests against the shared results.
         StringBuilder scores = new StringBuilder();
         Map<String, List<Survivor>> survivors = new LinkedHashMap<>();
@@ -132,13 +140,16 @@ public final class Mutate {
             List<Survivor> survived = new ArrayList<>();
             int killed = 0, seen = 0;
             for (Job job : jobs) {
-                if (!plan.methods().contains(job.mutant.where())) continue;
+                if (!plan.methods().contains(job.mutant.where()) || !job.built) continue;
                 seen++;
                 if (job.noticedByAnyOf(plan.tests())) killed++;
                 else survived.add(new Survivor(job.mutant.operator(), job.mutant.where(),
                         mutate.relative(job.file), job.mutant.line(),
                         job.reachedByAnyOf(plan.tests())));
             }
+            // Nothing built, so nothing run: no score, as for a story that drove nothing, and never
+            // a zero (`dev07-2-4-ur8`).
+            if (seen == 0) continue;
             survivors.put(plan.story(), survived);
             scores.append(plan.story()).append('\t').append(seen)
                   .append('\t').append(killed).append('\n');
@@ -157,6 +168,10 @@ public final class Mutate {
          *  once; each story then reads back only its own. */
         final List<String> tests;
         Set<String> noticedBy = java.util.Collections.<String>emptySet();
+        /** False once the project's compiler has refused this mutant. Nothing ran, so nothing
+         *  could notice it, and it belongs in no story's total (`dev07-2-3-sr6`). Decided by the
+         *  build and by nothing about which operator or construct made it. */
+        boolean built = true;
         /** The tests that actually evaluated the mutated expression. A story whose tests are all
          *  absent from this never had a chance at the mutant (`dev07-2-4`). */
         Set<String> reachedBy = java.util.Collections.<String>emptySet();
@@ -296,6 +311,7 @@ public final class Mutate {
         try {
             Text.write(job.file, job.mutant.source());
             if (!compiles(job.file)) {
+                job.built = false;
                 System.out.println("    skipped (would not compile): " + job.mutant.operator()
                         + " @ " + job.mutant.where() + ":" + job.mutant.line());
                 return java.util.Collections.<String>emptySet();

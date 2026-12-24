@@ -8,7 +8,7 @@ public final class App {
     public static int handleRequest(int n) { return work(n); }
 
     /** Reachable only through the entry point. */
-    static int work(int n) { return dense(n) + sparse(n); }
+    static int work(int n) { return dense(n) + sparse(n) + (ready(n) ? 0 : 0); }
 
     /** A `tableswitch` — dense cases, so javac emits the table form. */
     static int dense(int n) {
@@ -36,6 +36,18 @@ public final class App {
             case 100000: return 7;
             default: return 1;
         }
+    }
+
+    /**
+     * Holds the one construct here whose mutant the compiler refuses: `swap-return` reads the
+     * declared return type off the method, and this `return` belongs to the lambda, which returns
+     * a `String`. The mutant is `!("x")` and does not build, which no test could ever notice
+     * (`dev07-2-3`). Floor-compatible on purpose — a pattern binding does the same on Java 16.
+     */
+    static boolean ready(int n) {
+        java.util.function.Supplier<String> label = () -> { return "x"; };
+        boolean longer = label.get().length() > n;
+        return longer;
     }
 
     /** An entry point that throws. The window `dev07-1-3` opens on entry has to close on this path
