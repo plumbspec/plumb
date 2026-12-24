@@ -373,7 +373,8 @@ CONDITIONS = {
         what="every citation passed without executing the implementation at all, so the story is "
              "cited by a test that never reached what it claims about",
         next_step="assert against the implementation, or re-declare the subject as structural if "
-                  "inspection really is the proof",
+                  "inspection really is the proof — a structural citation must stay inert: it "
+                  "reads the shape (source text, an import graph) and never executes it",
         example="a test asserting on a fixture, a constant or its own setup passes forever and "
                 "moves no story",
     ),

@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Callable
 
 from plumb import runfile
+from plumb.adapters.python.mutation import RECOVERED, restore
 from plumb.config import DOTNET, JAVA, PYTHON, Config, InvalidConfig
 from plumb.core.manifest import GROUNDING, Manifest, merge
 
@@ -471,9 +472,15 @@ def _java(config: Config, *, mutation: bool, report: Callable[[str], None] | Non
     progress = work / "progress.txt"
     progress.unlink(missing_ok=True)
     stop, watcher = _heartbeat("suite", say, progress)
+    suite = None
     try:
         suite = subprocess.Popen(command, cwd=config.root, stdout=out, stderr=subprocess.STDOUT)
         suite.wait(timeout=SUITE_TIMEOUT)
+    except KeyboardInterrupt:
+        # The user stopped the run. The JVM is ours to take down, and the source it may have
+        # been rewriting is theirs to have back before this returns to a shell (`dev07-2-3`).
+        _stop_and_restore(suite, work, say)
+        raise
     finally:
         stop.set()
         watcher.join(timeout=1)
@@ -541,6 +548,7 @@ def _java(config: Config, *, mutation: bool, report: Callable[[str], None] | Non
                     str((config.root / (config.sources[0] if config.sources else ".")).resolve()),
                     str(tests_root), classpath, str(work)],
              cwd=config.root, say=say, what="mutation", stream=True, progress=progress,
+             restore_in=work,
              # THE UNIT IS THE PHASE'S OWN. This counter reported `2/252 tests` for a phase that
              # runs no tests of its own — it compiles and runs mutants — and a progress line whose
              # noun is wrong is a progress line the reader has to decode.
@@ -1161,14 +1169,41 @@ def _duration(seconds: float) -> str:
     return f"{seconds // 3600}h{(seconds % 3600) // 60:02d}m"
 
 
+def _stop_and_restore(child, work: Path, say: Callable[[str], None]) -> None:
+    """Take a child JVM down, then put back whatever it had parked a mutant over.
+
+    The JVM is stopped *first*: a process still running can write the mutant again after the
+    original is back. It is asked, then told, because a suite holding a non-daemon executor does not
+    always leave when asked. Recovery is the one the next board performs (`restore`), run now so
+    the interrupted user is not left to find a rewritten source with `git status`.
+    """
+    if child is not None and child.poll() is None:
+        child.terminate()
+        try:
+            child.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+    recovered = restore(work)
+    if recovered is not None:
+        say(RECOVERED.format(path=recovered))
+
+
 def _run(java: str, args: list[str], *, cwd: Path, say, what: str, stream: bool = False,
-         progress: Path | None = None, unit: str = "tests") -> subprocess.CompletedProcess:
+         progress: Path | None = None, unit: str = "tests",
+         restore_in: Path | None = None) -> subprocess.CompletedProcess:
     # `stream` still means "let it through as it happens", but onto stderr — never stdout, which
     # is the channel the board is emitted on.
     stop, watcher = _heartbeat(what, say, progress, unit)
     try:
         completed = subprocess.run([java, *args], cwd=cwd, text=True, capture_output=not stream,
                                    **({} if not stream else {"stdout": sys.stderr}))
+    except KeyboardInterrupt:
+        # `subprocess.run` kills the JVM on the way out, and a killed JVM runs no `finally`, so the
+        # mutant it had written stays in the adopter's tree unless it is put back here.
+        if restore_in is not None:
+            _stop_and_restore(None, restore_in, say)
+        raise
     finally:
         stop.set()
         watcher.join(timeout=1)

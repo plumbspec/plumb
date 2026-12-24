@@ -122,6 +122,10 @@ flowchart TD
     that raised it, so a reader with fifty stories is never left to find which one
   * dev07-5-2-ur13 - a condition raised on more than one status reads true on each of them, so a
     reader of a proven story is never told it is unproven
+  * dev07-5-2-ur14 - advice that sends a reader to declare a different archetype says the rule
+    that archetype is held to, because the reader's next verdict is decided by it: a structural
+    subject's citation reads the artifact and never executes it, so a test that runs the code
+    reads `structural.executed` and not proven
 
 #### System Requirements
   * dev07-5-2-sr1 - every code a build can emit resolves to its prose; what is guaranteed is that

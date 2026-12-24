@@ -125,6 +125,9 @@ flowchart TD
     never complete against broken code are the opposite of passing over it unmoved
   * dev07-2-3-ur3 - the original is parked before the mutant goes down and restored before the
     next run's tests, and a recovery names the source it restored
+  * dev07-2-3-ur4 - a run its user interrupts stops the process that is mutating, puts the parked
+    original back before the run ends, and names the file it put back, so the next thing they do
+    — a commit, a checkout, a board — starts from their own source and not from a mutant
 
 #### System Requirements
   * dev07-2-3-sr1 - exactly one site changes per mutant, enumerated from a fresh parse each

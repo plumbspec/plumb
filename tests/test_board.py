@@ -767,6 +767,25 @@ def test_a_cited_story_that_passed_and_is_still_unproven_says_which_reason():
 
 
 @pytest.mark.proves("dev07-5-2", depth="component")
+def test_advice_to_declare_a_structural_subject_says_what_structural_is_held_to():
+    """The `grounding.inert` hint sent a reader to declare the subject structural and stopped.
+
+    An adopter did, for three stories whose tests they took for inspection. One read a source text
+    and went proven; the other two ran production code, so the next board gave each a new code,
+    `structural.executed`. The rule that decides it — a structural citation reads the artifact and
+    never executes it — lived in the gate's header and in none of the advice. A reader sent to the
+    right archetype without the one condition that makes it apply gets a second unproven verdict.
+    """
+    from plumb.core.gate import CITATION_INERT, CONDITIONS
+
+    advice = CONDITIONS[CITATION_INERT].next_step
+    assert "structural" in advice, "this is the advice that names the archetype"
+    assert "never execut" in advice, (
+        "it names structural without saying a structural citation must not run the code, which is "
+        "what turns the next board into `structural.executed`")
+
+
+@pytest.mark.proves("dev07-5-2", depth="component")
 def test_the_advice_says_which_branch_advances_the_story_and_which_only_ends_the_complaint():
     """`dev07-5-2` promises what you would *get* by fixing it, and `depth.unsupported` offered two
     repairs as equals when they do different things.
