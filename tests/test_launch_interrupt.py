@@ -194,3 +194,31 @@ def test_a_board_started_while_python_mutation_holds_the_source_is_refused(tmp_p
         first.wait(timeout=180)
         subprocess.run(["pkill", "-f", str(cache)], capture_output=True)
     assert core.read_text() == CORE, "and the run that held it put it back when it finished"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="reads the process table")
+@pytest.mark.proves("dev07-1-3", depth="component")
+def test_a_run_that_outlives_its_limit_stops_what_it_started_not_just_the_runner(tmp_path):
+    """The limit used to kill the one process the launcher started, and a test host two levels down
+    kept running after the board reported that the suite never finished (`dev07-1-3-ur12`).
+
+    A shell stands in for `dotnet test`: it starts a grandchild and waits for it, which is the shape
+    that left orphans, without needing a runtime to be installed.
+    """
+    import os
+
+    pidfile = tmp_path / "grandchild.pid"
+    command = ["sh", "-c", f"sleep 120 & echo $! > {pidfile}; wait"]
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        launch._run_tree(command, cwd=tmp_path, stdout=subprocess.DEVNULL, timeout=1.5)
+
+    grandchild = int(pidfile.read_text())
+    try:
+        time.sleep(0.3)
+        assert not launch._alive(grandchild), "the grandchild outlived the run that started it"
+    finally:
+        try:
+            os.kill(grandchild, 9)
+        except OSError:
+            pass

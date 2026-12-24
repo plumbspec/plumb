@@ -1301,6 +1301,82 @@ def _duration(seconds: float) -> str:
     return f"{seconds // 3600}h{(seconds % 3600) // 60:02d}m"
 
 
+def _process_tree(root: int) -> list[int]:
+    """Every process under ``root`` right now, deepest last. Empty where the table cannot be read."""
+    try:
+        table = subprocess.run(["ps", "-eo", "pid=,ppid="], capture_output=True, text=True,
+                               timeout=10).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return []
+    parents: dict[int, list[int]] = {}
+    for line in table:
+        pair = line.split()
+        if len(pair) == 2 and pair[0].isdigit() and pair[1].isdigit():
+            parents.setdefault(int(pair[1]), []).append(int(pair[0]))
+    found, pending = [], [root]
+    while pending:
+        for pid in parents.get(pending.pop(), []):
+            if pid not in found:
+                found.append(pid)
+                pending.append(pid)
+    return found
+
+
+def _stop_tree(child: subprocess.Popen) -> None:
+    """Stop ``child`` and everything it started (`dev07-1-3-ur12`).
+
+    `subprocess.run` kills the one process it started on the way out, and `dotnet test` starts the
+    VSTest console, which starts the test host: killing the first re-parents the other two to init,
+    where they go on running tests against a build the next board reads. The tree is read *before*
+    anything is signalled, because once the parent is gone the link to its children is gone with it.
+    Asked first and told after a short wait, since a test host in the middle of a test is not always
+    listening, and one that is stopped cannot hear a request at all.
+    """
+    import signal
+    import time
+
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(child.pid)], capture_output=True)
+        return
+    family = [child.pid, *_process_tree(child.pid)]
+    for sig, grace in ((signal.SIGTERM, 5.0), (signal.SIGKILL, 5.0)):
+        for pid in family:
+            try:
+                os.kill(pid, sig)
+            except OSError:
+                pass
+        deadline = time.time() + grace
+        while time.time() < deadline:
+            child.poll()
+            if not any(_alive(pid) for pid in family):
+                return
+            time.sleep(0.05)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    # A process that has exited and not yet been waited on still answers; a zombie is gone.
+    try:
+        with open(f"/proc/{pid}/stat") as stat:
+            return stat.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return True
+
+
+def _run_tree(command: list[str], *, cwd: Path, stdout, timeout: float) -> int:
+    """`subprocess.run`, except that what it stops on an interrupt or a timeout is the whole tree."""
+    child = subprocess.Popen(command, cwd=cwd, stdout=stdout, stderr=subprocess.STDOUT)
+    try:
+        return child.wait(timeout=timeout)
+    except BaseException:
+        _stop_tree(child)
+        child.wait()
+        raise
+
+
 def _stop_and_restore(child, work: Path, say: Callable[[str], None]) -> None:
     """Take a child JVM down, then put back whatever it had parked a mutant over.
 
@@ -1474,9 +1550,8 @@ def _dotnet(config: Config, *, report: Callable[[str], None] | None,
     say(f"dotnet: {built.name}, where the build wrote it")
     with (work / "run.out").open("w") as out:
         try:
-            subprocess.run([dotnet, "test", str(built), "--settings", str(settings)],
-                           cwd=config.root, stdout=out, stderr=subprocess.STDOUT,
-                           timeout=SUITE_TIMEOUT)
+            _run_tree([dotnet, "test", str(built), "--settings", str(settings)],
+                      cwd=config.root, stdout=out, timeout=SUITE_TIMEOUT)
         except subprocess.TimeoutExpired:
             raise LaunchFailed(f"the .NET suite did not finish in {SUITE_TIMEOUT}s — see "
                                f"{work / 'run.out'}") from None

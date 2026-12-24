@@ -140,6 +140,10 @@ flowchart TD
     frames, so a series spanning a runtime upgrade compares like with like
   * dev07-1-3-ur11 - one source names one set of frames whichever toolchain built the artifact,
     so a series spanning a compiler upgrade compares like with like
+  * dev07-1-3-ur12 - a run its user interrupts, or that outlives the limit it is given, stops
+    every process it started — the runner and whatever the runner started — because a suite left
+    running after the board has gone is a process nobody can see, and on a build it shares, one
+    still writing to it
 
 #### System Requirements
   * dev07-1-3-sr01 - where watching is unaffordable, the production surface reports its own

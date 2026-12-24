@@ -4,6 +4,13 @@ What each release gives you, and what to change to take it.
 
 ## Unreleased
 
+- **An interrupted .NET run, or one that outlives its limit, no longer leaves test processes running.**
+  `dotnet test` starts the VSTest console, which starts the test host, and the launcher stopped only
+  the first, so the other two were left to run against your build after the board had gone. It now
+  stops the whole tree, asking first and insisting after a few seconds. A terminal's Ctrl-C reached
+  the whole group and hid this; an interrupt to the launcher alone, as a wrapper or a cancelling CI
+  step sends, did not. Found by running it, with the test host frozen so the suite could not end by
+  itself.
 - **A Python mutation run you interrupt now stops and puts your source back.** Interrupting the launcher
   alone, as a wrapper or a cancelling CI step does, left the adapter mutating in the background, a
   mutant in your tree and the parked original behind it, with only a traceback to show for it. The
