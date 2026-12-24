@@ -122,6 +122,14 @@ def test_a_line_that_is_not_a_request_is_answered_as_the_protocol_says(monkeypat
 
 
 @pytest.mark.proves("dev00-1-6", depth="wiring")
+def test_the_server_tells_an_agent_where_a_spec_is_checked(monkeypatch):
+    """`dev00-1-6-ur6`: an agent connected to this one hears of goldspec's gates too."""
+    answered = _serve(monkeypatch, _request(1, "initialize", {"protocolVersion": MODERN}))
+    said = json.dumps(answered[1]["result"])
+    assert "goldspec" in said and "gates" in said
+
+
+@pytest.mark.proves("dev00-1-6", depth="wiring")
 def test_each_tool_says_what_it_writes(monkeypatch):
     """`dev00-1-6-sr4`: as the footprint does — so a client asking a person to approve a call shows
     them what it will leave behind."""
