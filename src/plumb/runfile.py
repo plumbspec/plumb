@@ -18,10 +18,13 @@ from plumb import __version__
 ENTRY_POINT, PRODUCTION, ARCHETYPE, PYTEST_ARG, MUTATION, VERSION = (
     "entrypoint", "production", "archetype", "pytest", "mutation", "version")
 MARKER = "marker"
+#: Present when the launcher wants only what the tests cite — no test run, no manifest — and the
+#: adapter answers in `cited.txt` beside the manifest path (`dev07-3-1-ur16`).
+CITED = "cited"
 
 
 def write(config, path: Path, *, pytest_args: tuple[str, ...] = (), mutation: bool = False,
-          surface: bool = True) -> Path:
+          surface: bool = True, cited: bool = False) -> Path:
     """Resolve everything an adapter could need and write it down.
 
     Archetypes are included because resolving them is the **core's** job (``dev07-3-2``): they are
@@ -50,6 +53,8 @@ def write(config, path: Path, *, pytest_args: tuple[str, ...] = (), mutation: bo
     # file that cannot see it — and it goes stale on the first release that forgets to edit it.
     lines.append(f"{VERSION}\t{__version__}")
     lines.append(f"{MARKER}\t{config.marker}")
+    if cited:
+        lines.append(f"{CITED}\ttrue")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n")
     return path

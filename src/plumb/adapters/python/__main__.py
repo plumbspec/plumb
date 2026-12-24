@@ -19,7 +19,7 @@ from pathlib import Path
 
 from plumb import runfile
 from plumb.adapters.python import archetypes
-from plumb.adapters.python.adapter import SuiteAborted, collect
+from plumb.adapters.python.adapter import SuiteAborted, cited, collect
 from plumb.adapters.python.mutation import OptIn
 from plumb.adapters.python.surface import ProductionSurface
 
@@ -47,6 +47,17 @@ def main(argv: list[str] | None = None) -> int:
     # Everything this prints is progress, and the manifest is the product. They go to different
     # places so a caller reading one is never handed the other (`dev07-5-3`).
     marker = runfile.values(facts, runfile.MARKER)
+    if runfile.values(facts, runfile.CITED) == ("true",):
+        # Reads what is cited and runs nothing: no manifest, only `cited.txt` (`dev07-3-1-ur16`).
+        # Absent on a session that could not collect, so the launcher reads it as *could not say*.
+        try:
+            found = cited(list(runfile.values(facts, runfile.PYTEST_ARG)),
+                          marker=marker[0] if marker else "proves")
+        except SuiteAborted as aborted:
+            print(str(aborted), file=sys.stderr)
+            return 2
+        Path(out).with_name("cited.txt").write_text("".join(f"{one}\n" for one in found))
+        return 0
     try:
         manifest = collect(list(runfile.values(facts, runfile.PYTEST_ARG)),
                            surface=surface,

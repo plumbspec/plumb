@@ -34,6 +34,35 @@ public final class PlumbRunner {
         if (put != null)
             System.out.println("plumb: put back " + put + " — a previous mutation run was interrupted");
 
+        Path runFile = args.length > 2 ? Paths.get(args[2]) : null;
+        if (!RunFile.read(runFile, "cited").isEmpty()) {
+            // What the tests cite, and nothing run (`dev07-3-1-ur16`, `sr5`). Discovery builds the
+            // plan and executes none of it, and the annotations are read by the same code the
+            // listener reads them with. Written only when discovery finished: an absent file says
+            // *could not read*, which an empty one would not.
+            java.util.TreeSet<String> cited = new java.util.TreeSet<>();
+            org.junit.platform.launcher.TestPlan plan = LauncherFactory.create().discover(
+                    LauncherDiscoveryRequestBuilder.request()
+                            .selectors(DiscoverySelectors.selectClasspathRoots(classes)).build());
+            for (org.junit.platform.launcher.TestIdentifier root : plan.getRoots())
+                for (org.junit.platform.launcher.TestIdentifier each : plan.getDescendants(root)) {
+                    // A node that names a method, whether it is a test or the template a
+                    // parameterized test is discovered as: its rows exist only once it runs, and
+                    // the annotation is on the method either way.
+                    if (!each.getSource().filter(
+                            src -> src instanceof org.junit.platform.engine.support.descriptor.MethodSource)
+                            .isPresent()) continue;
+                    for (Proves one : PlumbListener.citationsOn(each, Proves.class)) cited.add(one.value());
+                    for (Informs one : PlumbListener.citationsOn(each, Informs.class)) cited.add(one.value());
+                }
+            StringBuilder lines = new StringBuilder();
+            for (String one : cited) lines.append(one).append('\n');
+            Text.write(out.resolveSibling("cited.txt"), lines.toString());
+            System.out.println("cited " + cited.size() + " subject(s) -> " + out.resolveSibling("cited.txt"));
+            System.out.flush();
+            System.exit(0);
+        }
+
         PlumbListener listener = new PlumbListener();
         // Beside the manifest, because that is the directory the launcher already owns and
         // watches. A run that cannot say where it is gets killed by an operator who cannot
@@ -41,7 +70,6 @@ public final class PlumbRunner {
         listener.reportProgressTo(out.resolveSibling("progress.txt"));
         // What made these measurements, carried beside them (`dev07-3-1`). One mechanism now: there is
         // no second process, so there is no run that produced facts a different way.
-        Path runFile = args.length > 2 ? Paths.get(args[2]) : null;
         boolean declaredEntryPoints = !RunFile.read(runFile, "entrypoint").isEmpty();
         // Told, never known: this jar ships inside the tool, so the tool is the only thing that
         // can say which version it is. A constant here is a second home for that fact.

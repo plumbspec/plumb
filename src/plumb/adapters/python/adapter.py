@@ -238,27 +238,8 @@ class PlumbAdapter:
         # `evidence.not-observed` rather than the run reading as one that found no tests.
         self.observed = len(items)
         for item in items:
-            for name in (self.marker, INFORMS):
-                for mark in item.iter_markers(name):
-                    if not mark.args:
-                        continue
-                    # `informs` carries no depth and never invents one: an empty rung is *not
-                    # claimed*, which is the only honest reading, and `dev07-4-2` has nothing to
-                    # refute rather than a number it must pretend to check.
-                    depth = mark.kwargs.get("depth", "") if name == self.marker else ""
-                    ref = mark.kwargs.get("ref")
-                    # Which of the subject's aspects this citation is about (`dev07-3-1`). Absent is
-                    # the ordinary case and means the subject has one — every story ever written.
-                    about = mark.kwargs.get("about")
-                    # Which of the story's cases this test ran (`dev07-3-1-ur15`): named by hand, or
-                    # read off the parameter a test was handed for it.
-                    case = mark.kwargs.get("case")
-                # EVERY id, not just the first. A project writing several per marker was having
-                # all but one silently discarded, which reads on the board exactly like a story
-                # nobody ever claimed — the one failure this tool exists to prevent.
-                    for story in mark.args:
-                        self.claims.setdefault(item.nodeid, []).append(
-                            (story, depth, ref, about, case or _case_for(item, story)))
+            for claim in claims_on(item, self.marker):
+                self.claims.setdefault(item.nodeid, []).append(claim)
             self.foreign.update(
                 mark.name for mark in item.own_markers
                 if mark.name not in (self.marker, INFORMS)
@@ -434,6 +415,62 @@ def collect(args: list[str] | None = None,
     # runner's `[100%]` and the summary arrives after the mutation pass it preceded.
     sys.stdout.flush()
     return fill(manifest, adapter.wired, adapter.surface, mutation or OptIn(), report=report)
+
+
+
+def claims_on(item, marker: str):
+    """Every ``(story, depth, ref, about, case)`` a collected test cites — the one reader of marks.
+
+    Shared by the board and by reading what is cited without a run (`dev07-3-1-ur16`), so the two
+    can never disagree about what a citation is.
+    """
+    for name in (marker, INFORMS):
+        for mark in item.iter_markers(name):
+            if not mark.args:
+                continue
+            # `informs` carries no depth and never invents one: an empty rung is *not claimed*,
+            # which is the only honest reading, and `dev07-4-2` has nothing to refute rather than
+            # a number it must pretend to check.
+            depth = mark.kwargs.get("depth", "") if name == marker else ""
+            ref = mark.kwargs.get("ref")
+            # Which of the subject's aspects this citation is about (`dev07-3-1`). Absent is the
+            # ordinary case and means the subject has one — every story ever written.
+            about = mark.kwargs.get("about")
+            # Which of the story's cases this test ran (`dev07-3-1-ur15`): named by hand, or read
+            # off the parameter a test was handed for it.
+            case = mark.kwargs.get("case")
+            # EVERY id, not just the first. A project writing several per marker was having all
+            # but one silently discarded, which reads on the board exactly like a story nobody
+            # ever claimed — the one failure this tool exists to prevent.
+            for story in mark.args:
+                yield story, depth, ref, about, case or _case_for(item, story)
+
+
+class _Reader:
+    """Collects, runs nothing, and keeps the subjects the collected tests cite."""
+
+    def __init__(self, marker: str):
+        self.marker, self.cited = marker, set()
+
+    def pytest_collection_modifyitems(self, items) -> None:
+        for item in items:
+            self.cited.update(claim[0] for claim in claims_on(item, self.marker))
+
+
+def cited(args: list[str] | None = None, marker: str = MARKER) -> list[str]:
+    """The subjects the project's tests cite, read by collecting them and running none
+    (`dev07-3-1-ur16`, `dev07-3-1-sr5`).
+
+    A session that did not finish collecting is not an answer: *cites nothing* and *could not
+    read* are different, so it raises rather than returning what it had reached.
+    """
+    reader = _Reader(marker)
+    status = pytest.main([*(args or []), "--collect-only", "-q"], plugins=[reader])
+    if status in ABORTED:
+        raise SuiteAborted(
+            f"the tests could not be collected (pytest exit {int(status)}), so what they cite "
+            f"cannot be read.\n  " + _whose_fault(status))
+    return sorted(reader.cited)
 
 
 def _case_for(item, story: str) -> str | None:

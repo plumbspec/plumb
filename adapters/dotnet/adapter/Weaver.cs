@@ -21,9 +21,11 @@ namespace PlumbSpec
     {
         public static int Main(string[] args)
         {
+            if (args.Length == 3 && args[0] == "cited") return Cited(args[1], args[2]);
             if (args.Length != 5 || args[0] != "plan")
             {
-                Console.Error.WriteLine("usage: PlumbSpec.Adapter plan <output> <tests> <run file> <plan>");
+                Console.Error.WriteLine("usage: PlumbSpec.Adapter plan <output> <tests> <run file> <plan>\n"
+                                        + "       PlumbSpec.Adapter cited <tests> <cited.txt>");
                 return 2;
             }
             var declared = new List<string> { $"tests\t{args[2]}" };
@@ -33,6 +35,23 @@ namespace PlumbSpec
                                   .Select(s => $"shim\t{s.Key}\t{s.Value.Shim}\t{s.Value.Call}"));
             File.WriteAllLines(args[4], declared);
             return 0;
+        }
+
+        /// <summary>What the tests in one assembly cite, one id a line, written only on success
+        /// (dev07-3-1-ur16, sr5): a file that is absent says <i>could not read</i>.</summary>
+        private static int Cited(string tests, string output)
+        {
+            try
+            {
+                File.WriteAllLines(output, CitedReader.Read(tests));
+                return 0;
+            }
+            catch (Exception unreadable) when (unreadable is IOException or InvalidDataException
+                                               or BadImageFormatException)
+            {
+                Console.Error.WriteLine($"cited: {unreadable.Message}");
+                return 1;
+            }
         }
     }
 }
