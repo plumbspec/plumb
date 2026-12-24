@@ -316,6 +316,10 @@ flowchart TD
   * dev00-1-6-sr7 - each call runs in the folder served, so a path given as an argument is read
     from there; among several roots the first holding `plumb.toml` is served, or the first when
     none holds it, and the result says which and why
+  * dev00-1-6-sr8 - the board the server keeps for `story` is kept per board and published whole:
+    two boards of one project at once never overwrite each other's, `story` reads the last to
+    finish and never part of one, and a board that cannot run leaves no older board to be read as
+    the last (`dev07-3-2-sr3`)
 
 #### Non-Functional Requirements
   * dev00-1-6-nfr1 - a tool costs what its command costs; the board takes as long as the suite does,

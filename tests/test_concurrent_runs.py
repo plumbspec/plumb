@@ -250,3 +250,58 @@ def test_a_board_refused_by_a_mutation_run_names_it_and_exits_2(project, tmp_pat
     assert done.returncode == 2, "a board that did not happen exits as one that could not board"
     assert str(holder.pid) in done.stderr, done.stderr[-1500:]
     assert "since" in done.stderr
+
+
+# ---- the board the MCP server keeps for `story` (`dev00-1-6-sr8`) -------------------------
+
+@pytest.mark.proves("dev00-1-6", depth="unit")
+def test_each_kept_board_is_its_own_file_and_the_last_to_finish_is_the_one_read(project):
+    first, second = runs.kept_new(project), runs.kept_new(project)
+    assert first != second, "two boards began over one file"
+    first.write_text("one")
+    second.write_text("two")
+
+    runs.keep(project, second)
+    runs.keep(project, first)
+
+    assert runs.kept(project) == first, "story reads the last to finish, not the last to start"
+    assert second.read_text() == "two", "publishing one board overwrote another's"
+
+
+@pytest.mark.proves("dev00-1-6", depth="unit")
+def test_a_board_that_cannot_run_leaves_no_older_board_to_be_read_as_the_last(project):
+    old = runs.kept_new(project)
+    old.write_text("old")
+    runs.keep(project, old)
+
+    began = runs.kept_name(project)             # a board begins, and then cannot run
+    runs.unkeep_if_unchanged(project, began)
+
+    assert runs.kept(project) is None, "story answered from a board older than the one that failed"
+
+
+@pytest.mark.proves("dev00-1-6", depth="unit")
+def test_a_failure_does_not_unpublish_a_board_another_run_finished_meanwhile(project):
+    old = runs.kept_new(project)
+    old.write_text("old")
+    runs.keep(project, old)
+    began = runs.kept_name(project)             # the failing board begins here
+
+    newer = runs.kept_new(project)              # and another finishes while it runs
+    newer.write_text("newer")
+    runs.keep(project, newer)
+    runs.unkeep_if_unchanged(project, began)
+
+    assert runs.kept(project) == newer, "a failed board erased the one that had succeeded"
+
+
+@pytest.mark.proves("dev00-1-6", depth="unit")
+def test_old_kept_boards_are_pruned(project):
+    for _ in range(runs.KEEP + 4):
+        one = runs.kept_new(project)
+        one.write_text("{}")
+        runs.keep(project, one)
+
+    files = [f for f in (runs.project_dir(project) / "boards").iterdir() if f.suffix == ".json"]
+    assert len(files) <= runs.KEEP + 1
+    assert runs.kept(project) is not None

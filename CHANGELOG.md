@@ -4,6 +4,12 @@ What each release gives you, and what to change to take it.
 
 ## Unreleased
 
+- **The MCP server keeps each board whole, and `story` reads the last to finish.** The board the
+  server kept for `story` was one file per project, so a second board began over the first's. Each
+  board now has a file of its own, published whole when it finishes, and the last few are kept. A
+  board that cannot run no longer leaves an older board for `story` to answer from as though it were
+  the last: `story` says to call `board` first, as it did before. Two servers on one project, or
+  two boards in a row, no longer collide.
 - **Two runs of one project no longer share a directory, and a mutation run holds the project.** Each
   run now has a directory of its own under the project's, so a second board never begins over the
   first's run file and manifest; the last five are kept. A board begun while `--mutation` is running,
