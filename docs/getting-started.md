@@ -133,6 +133,11 @@ classes it has just compiled. Those are different bytes whenever the sibling has
 been installed, which is the ordinary state of a working tree — and it is how a resource your build
 resolves stops existing for the run Plumb observes.
 
+`build-classpath` also writes its file once per module, beside that module, and the root of a
+multi-module build — which has no dependencies of its own — gets an empty one. So with more than one
+module the second line has to read every module's `target/plumb-deps.txt`, not the root's. Plumb
+prints that line for you, built from the modules it finds, when it refuses a classpath.
+
 **With Gradle**, don't rebuild the classpath — hand over the one Gradle already runs tests on:
 
     // build.gradle

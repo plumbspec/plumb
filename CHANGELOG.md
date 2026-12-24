@@ -4,6 +4,16 @@ What each release gives you, and what to change to take it.
 
 ## Unreleased
 
+- **The Maven command Plumb prints now works on a build of several modules.** `dependency:build-classpath`
+  writes its file once per module, so the line that read only the root's left the classpath with no
+  JUnit on it, and the next failure blamed your build for Plumb's instruction. With more than one
+  module the printed line now reads every module's dependencies and keeps empty entries off the
+  classpath, since an empty entry means the current directory.
+- **A Java `production` pattern that matches one class says so when a run weaves nothing.** A pattern
+  matches a class by name unless it ends in `*`, so `production = ["com.acme"]` instruments nothing,
+  and the run's only explanation was the production classes sitting under a test root. It now names
+  each pattern with no `*` and what to write: `com.acme.*` for a package and everything under it. The
+  configuration page says the same.
 - **A Java board says so when your build was not rebuilt since another version of plumb ran over it.**
   On a pilot, the first board after a version bump read `dispatched` on every story and proved none;
   after a clean build the same tree proved 42. The board now notes which version last ran over a
