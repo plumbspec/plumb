@@ -1,27 +1,11 @@
 """What the core keeps of the account once the verb is the support module's (`dev08-1-5-sr2`):
-the pointer to the services, the enrolment file and its one writer, and no identity of its own.
+the enrolment file and its one writer, and no identity of its own.
 The verb itself, `plumb account`, is the module's, and so are its tests."""
 
 import importlib.util
 import json
 
 import pytest
-
-
-@pytest.mark.proves("dev00-1-1", depth="unit")
-def test_the_readme_and_the_entry_module_lead_to_the_services():
-    """`dev00-1-1-ur09` — a reader of the tool, person or agent, who wants what plumbspec offers
-    finds where the services are listed and the command that enrols, and does not stop."""
-    from pathlib import Path
-
-    from plumb import cli
-
-    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
-    for said in (readme, cli.build_parser().format_help(), cli.__doc__):
-        assert "https://plumbspec.org" in said
-        assert "plumb account open --email" in said
-        # How it goes, not only what to type: on the machine, then one press in the mail.
-        assert "Add this machine" in said and "on the machine" in said, said[:400]
 
 
 def test_the_install_holds_no_identity():

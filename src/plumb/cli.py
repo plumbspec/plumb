@@ -2,12 +2,6 @@
 
 ``plumb board`` runs the adapter over a test run and emits the derived result (``dev07-5-1``).
 
-**plumbspec's services** — what is free, what is paid, and how to reach each — are listed at
-https://plumbspec.org. To enrol a machine, run this on the machine you are enrolling, then press
-*Add this machine* in the mail the service sends; nothing is placed by hand (``dev00-1-1-ur09``)::
-
-    plumb account open --email you@example.com
-
 **The support verb is not here.** It was, and it left with the capability in the release that gave
 the name up (``dev08-1-5``). What answers that name now is a module, mounted through the
 `plumb.modules` entry point like any other — and the core keeps no copy of it, because a core that
@@ -27,15 +21,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from plumb import __version__, statefile
-
-#: Where plumbspec's services are listed and how to enrol, said by ``--help`` as well as by this
-#: module's docstring, because an agent asks the tool what it is before it reads the source
-#: (``dev00-1-1-ur09``).
-SERVICES = """plumbspec's services — what is free, what is paid, and how to reach each — are listed at
-https://plumbspec.org. To enrol a machine, run this on the machine you are enrolling, then press
-"Add this machine" in the mail the service sends; nothing is placed by hand:
-
-    plumb account open --email you@example.com"""
 
 #: What ``plumb board`` returns, and the whole of it (``dev07-5-3``). The code describes the
 #: **observation**, never the verdict: a board derived from a run that observed tests exits 0 even
@@ -1016,7 +1001,6 @@ def build_parser() -> argparse.ArgumentParser:
     """``plumb <group> <command>`` — the board and friction capture. The nesting was added
     before it was needed, so that gaining a second group moved no existing command."""
     parser = argparse.ArgumentParser(prog="plumb", description="Plumb — runs your tests, says which stories they prove",
-                                     epilog=SERVICES,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     # `dev00-1-1`. The first thing anyone does with an unfamiliar tool is ask what it is, and until
     # this existed the answer was an argument-parsing error. It is also the only way to get the

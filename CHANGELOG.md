@@ -4,6 +4,9 @@ What each release gives you, and what to change to take it.
 
 ## Unreleased
 
+- **`plumb --help` and the README no longer carry the paragraph about plumbspec's services.** The
+  command and its documentation describe the tool; the pointer to enrolling is still said where a
+  push has nowhere to go.
 - **`plumb --help` says that `board` runs your tests.** The tagline and the `board` line now say
   it runs them and reports which stories they prove, where `board` read as a report on a run you had
   already done.
