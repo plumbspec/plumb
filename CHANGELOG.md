@@ -4,6 +4,9 @@ What each release gives you, and what to change to take it.
 
 ## Unreleased
 
+- **`plumb --help` says that `board` runs your tests.** The tagline and the `board` line now say
+  it runs them and reports which stories they prove, where `board` read as a report on a run you had
+  already done.
 - **`plumb board --cited` lists what your tests cite, without running them.** One id a line, or
   with `--json` `{"cited": ["ORD-1", "ORD-2"]}`. Python, Java and .NET each answer from their own
   adapter, so another tool, such as goldspec, asks plumb what is cited instead of reading your
