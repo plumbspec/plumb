@@ -130,6 +130,11 @@ flowchart TD
     citations that agreement means something, says so as a run condition, because that many
     hand-offs agreeing is far more often the instrument or stale build state than the project;
     it advises a clean build and never changes a verdict
+  * dev07-5-2-ur16 - a run over a compiled project's build output says before it runs when that
+    output has not been rebuilt since another version of the tool last ran over it, because a board
+    read against a build left in an unknown state is a confident, universal and wrong verdict about
+    the project; the record of what ran over it is kept outside the project (`dev00-1-2`), and the
+    run goes on
 
 #### System Requirements
   * dev07-5-2-sr1 - every code a build can emit resolves to its prose; what is guaranteed is that
@@ -139,6 +144,8 @@ flowchart TD
 #### Non-Functional Requirements
 
 #### Unknowns
+  * dev07-5-2-u1 - whether the stamp reaches the .NET adapter is not decided: the report that asked
+    for it came from a Java build, and what a .NET build output can go stale against is not known
 
 
 ---

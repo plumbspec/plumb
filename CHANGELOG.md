@@ -4,6 +4,15 @@ What each release gives you, and what to change to take it.
 
 ## Unreleased
 
+- **A Java board says so when your build was not rebuilt since another version of plumb ran over it.**
+  On a pilot, the first board after a version bump read `dispatched` on every story and proved none;
+  after a clean build the same tree proved 42. The board now notes which version last ran over a
+  build output and whether the output has changed since, and prints before the run: `java: this
+  build output has not been rebuilt since plumb 0.10.0 ran over it — if every story reads
+  `dispatched`, do a clean build first`. Said once; the run goes on. The record is kept in your
+  cache, never in your project. It starts with this version, so upgrading *from* one that kept no
+  record says nothing, and it covers Java only. A mutation run no longer needs a clean build after
+  it: it compiles into its own directory and leaves your build output alone.
 - **A Java mutation run that was killed puts your source back byte for byte.** The original was parked
   through the machine's default charset and read back as UTF-8, so on a JVM whose default is not
   UTF-8, such as a POSIX locale in a CI container on Java 8 to 17, recovering from a killed run

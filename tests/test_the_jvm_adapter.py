@@ -409,6 +409,35 @@ def test_a_pattern_guard_is_mutated_by_never_matching_and_the_mutant_builds(tmp_
 
 
 @needs_jvm
+@pytest.mark.proves("dev07-5-2", depth="component")
+def test_a_board_over_a_build_another_version_ran_over_says_so():
+    """A first board after a version bump read `dispatched` on every story, and a clean build fixed it.
+
+    The first board records which version ran over this build. Rewritten to say another version
+    made it, with the build untouched, the next board must say so before its verdict.
+    """
+    sys.path.insert(0, str(REPO / "src"))
+    from plumb import runs
+    from plumb.config import Config
+
+    def board():
+        done = subprocess.run([sys.executable, "-m", "plumb.cli", "board", "--project", str(JAVA)],
+                              capture_output=True, text=True, cwd=REPO, timeout=900,
+                              env={**os.environ, "PYTHONPATH": str(REPO / "src")})
+        assert done.returncode == 0, done.stderr[-2000:]
+        return done.stderr
+
+    first = board()
+    assert "has not been rebuilt" not in first, "an ordinary first board raised a stale build"
+    root = Config.find(JAVA).root
+    stamp = runs.recall_build(root)
+    assert stamp and stamp["fingerprint"], "the board left no record of the build it ran over"
+    runs.remember_build(root, {**stamp, "version": "0.5.3"})
+
+    assert "has not been rebuilt since plumb 0.5.3" in board()
+
+
+@needs_jvm
 @pytest.mark.proves("dev07-2-3", depth="component")
 def test_a_mutant_the_project_cannot_build_is_in_no_total(mutated):
     """A mutant the compiler refuses was scored as one no test noticed.

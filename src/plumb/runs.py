@@ -240,3 +240,47 @@ def unkeep_if_unchanged(root: Path | str, began: str | None) -> None:
     """
     if kept_name(root) == began:
         (_boards(root) / LATEST).unlink(missing_ok=True)
+
+
+# ---- what ran over a build, kept outside the project (`dev07-5-2-ur16`) ----------------------
+
+BUILD = "build-stamp.json"
+
+
+def fingerprint(dirs) -> str | None:
+    """A build output's state: which class files, how big, and when each was last written.
+
+    ``None`` for no class files at all, because a build that is not there has nothing to be stale.
+    Metadata only, never the contents: a build tool rewrites a class it rebuilt, and what is being
+    asked is whether anything did, across thousands of files, before a run that costs minutes.
+    """
+    held = hashlib.blake2b(digest_size=16)
+    found = False
+    for number, base in enumerate(Path(d) for d in dirs):
+        if not base.is_dir():
+            continue
+        for here, _, names in sorted(os.walk(base)):
+            for name in sorted(n for n in names if n.endswith(".class")):
+                try:
+                    seen = (Path(here) / name).stat()
+                except OSError:
+                    continue
+                found = True
+                rel = os.path.relpath(os.path.join(here, name), base)
+                held.update(f"{number}\0{rel}\0{seen.st_size}\0{seen.st_mtime_ns}\n".encode())
+    return held.hexdigest() if found else None
+
+
+def recall_build(root: Path | str) -> dict | None:
+    try:
+        return json.loads((project_dir(root) / BUILD).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def remember_build(root: Path | str, record: dict) -> None:
+    here = project_dir(root)
+    here.mkdir(parents=True, exist_ok=True)
+    scratch = here / f".{BUILD}.{os.getpid()}"
+    scratch.write_text(json.dumps(record))
+    os.replace(scratch, here / BUILD)

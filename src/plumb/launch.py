@@ -339,6 +339,29 @@ def _end_runs() -> None:
         runs.end(_OPEN.pop())
 
 
+def _build_note(config: Config, build_dirs, say: Callable[[str], None]) -> None:
+    """Say so when this build output has not been rebuilt since another version ran over it
+    (`dev07-5-2-ur16`).
+
+    A board read against a build left in a state the tool did not make and cannot see into is a
+    confident verdict about the wrong thing: on a pilot every story read `dispatched` and none was
+    proven, and the same tree proved 42 after a clean build. What the tool can know is whether the
+    output has changed since the last version ran over it. The record is kept in the cache, outside
+    the project (`dev00-1-2`), and the run goes on: this is what a reader needs to hear, not a gate.
+    A first run has no record, so an upgrade from a version that did not keep one says nothing.
+    """
+    import plumb
+
+    now = runs.fingerprint(build_dirs)
+    if now is None:
+        return
+    prior = runs.recall_build(config.root)
+    if prior and prior.get("fingerprint") == now and prior.get("version") != plumb.__version__:
+        say(f"java: this build output has not been rebuilt since plumb {prior.get('version')} "
+            "ran over it — if every story reads `dispatched`, do a clean build first")
+    runs.remember_build(config.root, {"version": plumb.__version__, "fingerprint": now})
+
+
 def _latest(config: Config) -> Path | None:
     """The last run to end — what a reader of "the last board's files" is handed."""
     return runs.latest(config.root)
@@ -502,6 +525,13 @@ def _java(config: Config, *, mutation: bool, report: Callable[[str], None] | Non
     # stacktrace, and reads as their defect (`dev07-1-1`).
     _classpath_parity(config, classpath, say)
     tests_root, roots = _test_roots(config, options)
+    # The project's own build outputs: where its tests compile to, and any directory its classpath
+    # names inside it. A jar, or a directory elsewhere, is somebody else's build and not this one's.
+    mine = config.root.resolve()
+    outputs = [*roots, *(Path(entry) for entry in classpath.split(os.pathsep)
+                         if entry and Path(entry).is_dir()
+                         and mine in Path(entry).resolve().parents)]
+    _build_note(config, outputs, say)
 
     agent = _surface_agent(config, roots, scoping=mutation)
     if config.production and not agent:
