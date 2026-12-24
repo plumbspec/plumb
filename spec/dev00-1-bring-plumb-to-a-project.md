@@ -297,6 +297,8 @@ flowchart TD
     the command line would not, as dev07-6-2-1-2 asks
   * dev00-1-6-ur5 - the agent is served the folder its client has open, so no path is typed to
     connect it or to call a tool, as plumb-ops' ins5-ur1 asks
+  * dev00-1-6-ur6 - the server's own instructions name goldspec's gates, so an agent connected to
+    either one hears of the other and checks a spec before it writes the tests that cite it
 
 #### System Requirements
   * dev00-1-6-sr1 - the tool serves its verbs over the protocol's stdio transport, from a process the

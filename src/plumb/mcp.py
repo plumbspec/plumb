@@ -61,7 +61,8 @@ INSTRUCTIONS = (
     "Plumb says whether each story a project's tests cite is proven. Call `board` where you would "
     "run the tests: it runs the project's suite under observation and returns, per story, "
     "PROVEN or UNPROVEN with what to do next. Then call `story` with one id for that story's "
-    "evidence, test by test; it reads the last board and runs nothing.")
+    "evidence, test by test; it reads the last board and runs nothing. Where goldspec's `gates` tool "
+    "is connected too, check the spec with it before writing the tests that cite it.")
 
 
 class Tool:
