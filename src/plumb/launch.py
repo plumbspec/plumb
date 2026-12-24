@@ -25,7 +25,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
-from plumb import runfile
+from plumb import runfile, runs
 from plumb.adapters.python.mutation import RECOVERED, restore
 from plumb.config import DOTNET, JAVA, PYTHON, Config, InvalidConfig
 from plumb.core.manifest import GROUNDING, Manifest, merge
@@ -39,6 +39,11 @@ RUN_FILE = "plumb-run.tsv"
 class LaunchFailed(RuntimeError):
     """The adapter could not be run. Distinct from a manifest saying a story failed: this is the
     tool being unable to ask, and it must never read as an answer."""
+
+
+class ProjectHeld(LaunchFailed):
+    """Another run of this project is in progress and this one may not start beside it
+    (`dev07-2-3-sr7`). A run that did not happen — never a finding about the other one."""
 
 
 def produce(config: Config, *, pytest_args: list[str] | None = None,
@@ -63,6 +68,8 @@ def produce(config: Config, *, pytest_args: list[str] | None = None,
         try:
             manifest, unobserved = _run_adapter(one, pytest_args or [], mutation, report,
                                                 tests=tests)
+        except ProjectHeld:
+            raise           # not this adapter failing: the project is somebody else's right now
         except LaunchFailed as failed:
             if len(declared) == 1:
                 raise
@@ -70,6 +77,8 @@ def produce(config: Config, *, pytest_args: list[str] | None = None,
             if report:
                 report(f"{one.adapter}: did not run — {failed}")
             continue
+        finally:
+            _end_runs()
         produced.append(manifest)
         # Ran and produced a manifest, with the instrument that answers the wiring question dead.
         # Distinct from `absent` for the reason `dev07-1-3` gives: an adapter that did not run has said
@@ -93,14 +102,17 @@ def cited(config: Config, *, pytest_args: list[str] | None = None,
     """
     found: set[str] = set()
     for one in config.adapters():
-        if one.adapter == PYTHON:
-            found.update(_cited_python(one, pytest_args or [], report))
-        elif one.adapter == JAVA:
-            found.update(_cited_java(one, report))
-        elif one.adapter == DOTNET:
-            found.update(_cited_dotnet(one, report))
-        else:
-            raise LaunchFailed(f"no adapter named {one.adapter!r}")
+        try:
+            if one.adapter == PYTHON:
+                found.update(_cited_python(one, pytest_args or [], report))
+            elif one.adapter == JAVA:
+                found.update(_cited_java(one, report))
+            elif one.adapter == DOTNET:
+                found.update(_cited_dotnet(one, report))
+            else:
+                raise LaunchFailed(f"no adapter named {one.adapter!r}")
+        finally:
+            _end_runs()
     return sorted(found)
 
 
@@ -248,7 +260,7 @@ def _python(config: Config, pytest_args: list[str], *, mutation: bool,
     """
     interpreter = _interpreter(config)
     say = report or (lambda line: None)
-    work = _scratch(config)
+    work = _scratch(config, mutating=mutation)
     manifest_path = work / "manifest.json"
     _clear_stale(manifest_path)
     run_file = runfile.write(config, work / RUN_FILE,
@@ -285,26 +297,67 @@ def _python(config: Config, pytest_args: list[str], *, mutation: bool,
     return manifest
 
 
-def _scratch(config: Config) -> Path:
-    """The adapter's run file and manifest, outside the project — always.
+#: The run directories this process has begun and not yet ended. A run is one adapter's pass, so a
+#: board over two languages begins and ends two, one after the other.
+_OPEN: list[Path] = []
+
+
+def _runs_dir(config: Config) -> Path:
+    """Where every run of this project lives, and the stable files beside them
+    (`board-manifest.json`). Keyed by the project's resolved path, so one tool serves many checkouts
+    without any of them answering for whichever ran last."""
+    return runs.project_dir(config.root)
+
+
+def _scratch(config: Config, mutating: bool = False) -> Path:
+    """This run's directory: its run file and manifest, outside the project — always.
 
     They are one run's input and output: rebuilt every time, meaningless between runs, and worth
     nothing to keep. Written into the project they made `plumb board` dirty somebody's repository,
     which `plumb session wrap-up` then refused (`dev10-1`) — the tool tripping its own gate on its
-    own output — and `dev00-1-2` refuses writing into an adopter's tree to begin with. The escapes from
-    there are a `.gitignore` the tool may not write or a gate taught to skip a path it recognises,
-    and `session.py` already rejected both for the session reading and moved it out. This is the
-    same decision, for the file the tool writes on *every* run rather than one command's.
+    own output — and `dev00-1-2` refuses writing into an adopter's tree to begin with.
 
-    Keyed by the project's resolved path, because one tool serves many checkouts and two of them
-    sharing a manifest would answer for whichever ran last. Cache rather than state: losing it
-    costs nothing at all, where a lost reading at least costs a session its delta.
+    **One directory per run, never one per project** (`dev07-3-2-sr3`). Sharing one meant a second
+    board began over the first's facts, and one begun during a mutation run restored the parked
+    original from under it. A run that mutates says so, so a project is never measured over a
+    mutant (`dev07-2-3-sr7`); that is refused here, where every run begins, and `ProjectHeld` says
+    who holds it and since when.
+
+    Ended by :func:`_end_runs`, which every entry point calls on the way out.
     """
-    import hashlib
+    try:
+        one = runs.begin(config.root, mutating=mutating)
+    except runs.Held as held:
+        raise ProjectHeld(str(held)) from None
+    _OPEN.append(one)
+    return one
 
-    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-    key = hashlib.blake2b(str(config.root.resolve()).encode(), digest_size=8).hexdigest()
-    return cache / "plumb" / "runs" / key
+
+def _end_runs() -> None:
+    """Mark every run this process began as finished. Safe to call with none open."""
+    while _OPEN:
+        runs.end(_OPEN.pop())
+
+
+def _latest(config: Config) -> Path | None:
+    """The last run to end — what a reader of "the last board's files" is handed."""
+    return runs.latest(config.root)
+
+
+def _recover_dead(config: Config, say: Callable[[str], None]) -> None:
+    """Put back what a run that has gone left parked, and say which file (`dev07-2-3-sr8`).
+
+    Only from a run that ended or died. A run in progress is never recovered from under itself:
+    its mutant is on disk because it is mid-way through using it, and restoring then loses that
+    work and measures the next mutant against the wrong source. Whether it is in progress is the
+    process being alive, which the file it left cannot say.
+    """
+    from plumb.adapters.python.mutation import RECOVERED, restore
+
+    for gone in runs.recoverable(config.root):
+        recovered = restore(gone)
+        if recovered is not None:
+            say(RECOVERED.format(path=recovered))
 
 
 def _interpreter(config: Config) -> Path:
@@ -435,10 +488,13 @@ def _java(config: Config, *, mutation: bool, report: Callable[[str], None] | Non
     #
     # The override stays, because an adopter who set it meant it.
     work = ((config.root / options["work"]).resolve() if options.get("work")
-            else _scratch(config))
+            else _scratch(config, mutating=mutation))
     work.mkdir(parents=True, exist_ok=True)
     manifest_path = work / "manifest.json"
     _clear_stale(manifest_path)
+    # Before the suite, from runs that have gone: a mutant left by a killed run is silent, and an
+    # ordinary board is what an adopter runs next (`dev07-2-3-sr8`).
+    _recover_dead(config, say)
 
     java = shutil.which("java") or "java"
     classpath = _classpath(config)

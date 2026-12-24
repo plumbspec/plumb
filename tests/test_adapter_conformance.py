@@ -68,9 +68,9 @@ def _manifest_of(project: Path):
     """
     sys.path.insert(0, str(REPO / "src"))
     from plumb.config import Config
-    from plumb.launch import _scratch
+    from plumb.launch import _latest
 
-    return _scratch(Config.find(project)) / "manifest.json"
+    return _latest(Config.find(project)) / "manifest.json"
 
 
 def _python_project(root: Path) -> Path:

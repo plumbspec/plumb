@@ -4,6 +4,16 @@ What each release gives you, and what to change to take it.
 
 ## Unreleased
 
+- **Two runs of one project no longer share a directory, and a mutation run holds the project.** Each
+  run now has a directory of its own under the project's, so a second board never begins over the
+  first's run file and manifest; the last five are kept. A board begun while `--mutation` is running,
+  or `--mutation` begun while another run is in progress, is refused, names the run that holds the
+  project and since when, and exits `2`: mutation rewrites your source in place, and anything
+  measured meanwhile would be measured over a mutant. A run that has ended or died holds nothing, and
+  the next run puts back any source it left parked, from a run that has gone and never from one in
+  progress. Before this, a board begun during a mutation run restored the parked original from under
+  it. Plain boards still run side by side. **Where a reader of "the last run's files" looked** is
+  now the last run's directory, not one shared one; `plumb footprint` names the runs directory.
 - **The mutation banner says what the run does to your working tree.** After the cost, Python and
   Java both print: `mutation: your source is rewritten in place while this runs — don't commit,
   check out or edit it until it finishes; Ctrl-C puts it back`. The window was always there, and

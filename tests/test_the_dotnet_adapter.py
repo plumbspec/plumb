@@ -82,16 +82,17 @@ def _board(project: Path, build: Path) -> dict:
 
     sys.path.insert(0, str(REPO / "src"))
     from plumb.config import Config
-    from plumb.launch import _scratch
+    from plumb.launch import _latest
 
-    manifest = _scratch(Config.find(project)) / "manifest.json"
-    manifest.unlink(missing_ok=True)
     # A subprocess with a timeout: a testhost that never exits is a hang, and a test calling the
     # launcher in-process would hang with it and report nothing.
     done = subprocess.run(
         [sys.executable, "-m", "plumb.cli", "board", "--json", "--tests", "--project", str(project)],
         capture_output=True, text=True, cwd=REPO, timeout=900, env=_environment())
-    return {"done": done, "manifest": manifest}
+    # Each run has a directory of its own, so there is no stale manifest to clear beforehand, and
+    # the one that matters is the last run's (`dev07-3-2-sr3`).
+    ran = _latest(Config.find(project))
+    return {"done": done, "manifest": (ran or Path("/nonexistent")) / "manifest.json"}
 
 
 @pytest.fixture(scope="module")

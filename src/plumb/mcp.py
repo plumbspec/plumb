@@ -340,9 +340,9 @@ def _kept_manifest(project: str) -> Path:
     """Where the board this server ran for a project leaves its manifest: beside the run's own
     scratch, outside the project, as the command keeps it (`dev00-1-2`)."""
     from plumb.config import Config
-    from plumb.launch import _scratch
+    from plumb.launch import _runs_dir
 
-    return _scratch(Config.find(project)) / "board-manifest.json"
+    return _runs_dir(Config.find(project)) / "board-manifest.json"
 
 
 def _cannot(code: int, said: str) -> str:

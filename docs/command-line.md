@@ -329,6 +329,23 @@ observed either way, but only one of them looked:
     $ echo $?
     2
 
+**A run that did not start is also `2`.** While a mutation run is in progress, no other run of the
+same project starts beside it, and a mutation run does not start beside another run: mutation rewrites
+your source in place, and anything measured meanwhile would be measured over a mutant. The refusal
+names the run that holds the project and since when, and exits `2` as any run that derived no board
+does. A run that has ended, or whose process is gone, holds nothing, so a crashed run does not wedge
+the project; the next run puts back any source it left parked.
+
+    $ plumb board            # while `plumb board --mutation` runs in another terminal
+    a mutation run (pid 41207, since 2026-12-24T17:26:51Z) holds this project: it rewrites the
+    source in place, … Wait for it to finish, or stop it — stopping puts the source back
+    $ echo $?
+    2
+
+Plain boards of one project may run side by side: each has a directory of its own, so neither reads
+the other's facts. (A project that sets `work` in its Java options has chosen one shared directory
+for itself, and gets the sharing it asked for.)
+
 Left at `0` this is the most expensive kind of green: a story that proved yesterday reads UNPROVEN
 today, which for a live spec is the ordinary state — nobody has written that test yet — so a
 completely broken suite is indistinguishable from routine incompleteness.
