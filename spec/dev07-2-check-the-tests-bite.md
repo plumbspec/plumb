@@ -154,6 +154,11 @@ flowchart TD
   * dev07-2-3-sr8 - a parked original is put back only when the run that parked it has ended: a
     run in progress is never recovered from under itself, and a run that has gone is never
     waited on, so a crashed run cannot wedge the project it died in
+  * dev07-2-3-sr9 - a branch whose guard declares a pattern binding for its body is mutated by
+    making the guard never match, in a form that keeps the binding in scope, because negating it
+    takes the binding out of scope and the mutant cannot be built (`dev07-2-3-sr6`): the branch
+    that is the dispatch of an event-driven class is then tested for the loss of its body, as any
+    other branch is for the loss of its condition
 
 #### Non-Functional Requirements
   * dev07-2-3-nfr1 - off by default because a mutant costs a test run and a project has

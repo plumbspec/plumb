@@ -4,6 +4,18 @@ What each release gives you, and what to change to take it.
 
 ## Unreleased
 
+- **A branch that tests a type and binds it is now mutated.** On Java 16 or later,
+  `if (e instanceof Fill f) { … f.price() … }` was negated into `if (!(e instanceof Fill f))`, which
+  takes `f` out of scope, so the mutant could not be built and the branch went untested. In an
+  event-driven class that is the whole dispatch: one pilot had 21 such guards in its state machine.
+  The mutant is now the guard that never matches, with the binding kept in scope, so a test that
+  checks what the body does kills it, as it would any other branch's. It is still reported as
+  `negate-branch`. This covers a pattern at the top of the condition or in a conjunct
+  (`e instanceof Fill f && f.price() > 0`). A guard clause that binds on the way *out*
+  (`if (!(o instanceof String s)) return; use(s);`) cannot be negated in any form that builds, and
+  is left out of the totals, as any mutant the compiler refuses is. **Expect more mutants on a
+  project that dispatches on patterns, and its ratio to move either way:** compare ratios only
+  within one version.
 - **The MCP server keeps each board whole, and `story` reads the last to finish.** The board the
   server kept for `story` was one file per project, so a second board began over the first's. Each
   board now has a file of its own, published whole when it finishes, and the last few are kept. A

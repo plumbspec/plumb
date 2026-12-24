@@ -302,6 +302,112 @@ def test_the_java_price_is_followed_by_what_the_run_does_to_the_working_tree(mut
     assert "commit" in banner and "check out" in banner and "Ctrl-C" in banner
 
 
+def _mutants_of(tmp_path, name, source, scope):
+    """Every mutant `Mutants.of` makes of one source, each written out and compiled by itself.
+
+    A source file per mutant under its own directory, because what is asked is whether *this* mutant
+    builds, which a shared directory cannot say. The adapter is on the compile classpath because the
+    reach probe in each mutant calls into it.
+    """
+    from plumb.launch import _compiling_classpath
+
+    work = tmp_path / name
+    work.mkdir()
+    (work / f"{name}.java").write_text(source)
+    (work / "M.java").write_text(
+        "import java.nio.file.*; import java.util.*;\n"
+        "public class M { public static void main(String[] a) throws Exception {\n"
+        "  int i = 0;\n"
+        "  for (org.plumbspec.Mutants.Mutant m : org.plumbspec.Mutants.of(Paths.get(a[0]),\n"
+        "      new HashSet<>(Arrays.asList(a[2])))) {\n"
+        "    Path d = Paths.get(a[1], \"\" + i++); Files.createDirectories(d);\n"
+        "    Files.write(d.resolve(a[0].replaceAll(\".*/\", \"\")), m.source().getBytes());\n"
+        "    System.out.println(m.operator() + \" \" + m.line()); } } }\n")
+    adapter = JAVA / "adapter" / "target" / "classes"
+    cp = _compiling_classpath(shutil.which("java"), f"{adapter}{os.pathsep}{work}")
+    assert subprocess.run(["javac", "-cp", cp, "-d", str(work), str(work / "M.java")],
+                          capture_output=True).returncode == 0
+    made = subprocess.run(["java", "-cp", cp, "M", str(work / f"{name}.java"), str(work / "out"),
+                           scope], capture_output=True, text=True)
+    assert made.returncode == 0, made.stderr
+    found = []
+    for line, d in zip(made.stdout.strip().splitlines(), sorted((work / "out").iterdir(),
+                                                              key=lambda p: int(p.name))):
+        built = subprocess.run(["javac", "-cp", cp, "-d", str(work / "built"),
+                                str(d / f"{name}.java")], capture_output=True, text=True)
+        found.append((line.split()[0], int(line.split()[1]), built.returncode == 0,
+                      (d / f"{name}.java").read_text()))
+    return found
+
+
+def _javac_feature():
+    out = subprocess.run(["javac", "-version"], capture_output=True, text=True).stdout.split()
+    return int(out[-1].split(".")[0]) if out else 0
+
+
+needs_patterns = pytest.mark.skipif(
+    shutil.which("javac") is None or _javac_feature() < 16,
+    reason="a pattern binding needs a compiler at Java 16 or later to build the mutant")
+
+
+@needs_jvm
+@needs_patterns
+@pytest.mark.proves("dev07-2-3", depth="component")
+def test_a_pattern_guard_is_mutated_by_never_matching_and_the_mutant_builds(tmp_path):
+    """The dispatch of an event-driven class was the one branch the operator could not test.
+
+    `if (e instanceof Fill f) { ... f.price() ... }` negated is `if (!(e instanceof Fill f))`, which
+    takes `f` out of scope in the body, so the mutant did not build and the 21 guards that were one
+    adopter's whole transition table went unmutated. The guard that never matches keeps `f` in
+    scope, and a test that loses the body notices it as it would any other branch's.
+    """
+    found = _mutants_of(tmp_path, "Machine", (
+        "class Machine {\n"
+        "    interface Event { }\n"
+        "    static final class Fill implements Event { int price = 4; }\n"
+        "    int plain(Object e) {\n"
+        "        if (e instanceof Fill) { return 1; }\n"
+        "        return 0;\n"
+        "    }\n"
+        "    int dispatch(Event e) {\n"
+        "        if (e instanceof Fill f) { return f.price; }\n"
+        "        return 0;\n"
+        "    }\n"
+        "    int guarded(Event e) {\n"
+        "        if (e instanceof Fill f && f.price > 0) { return f.price; }\n"
+        "        return 0;\n"
+        "    }\n"
+        "}\n"), "Machine#dispatch")
+    negations = [m for m in found if m[0] == "negate-branch"]
+    assert len(negations) == 1, "the dispatch guard has a negate-branch mutant of its own"
+    operator, line, built, source = negations[0]
+    assert built, "a mutant the compiler refuses is no mutation: the guard is still untested"
+    assert "&& false" in source, "the guard has to be the one that never matches"
+    assert "f.price" in source, "and the body is what stays, so its loss is what a test notices"
+
+    both = _mutants_of(tmp_path, "Machine2", (
+        "class Machine2 {\n"
+        "    static final class Fill { int price = 4; }\n"
+        "    int guarded(Object e) {\n"
+        "        if (e instanceof Fill f && f.price > 0) { return f.price; }\n"
+        "        return 0;\n"
+        "    }\n"
+        "}\n"), "Machine2#guarded")
+    assert all(m[2] for m in both if m[0] == "negate-branch"), (
+        "a guard with a condition after its binding builds too")
+
+    plain = _mutants_of(tmp_path, "Plain", (
+        "class Plain {\n"
+        "    int plain(Object e) {\n"
+        "        if (e instanceof String) { return 1; }\n"
+        "        return 0;\n"
+        "    }\n"
+        "}\n"), "Plain#plain")
+    negated = [m for m in plain if m[0] == "negate-branch"]
+    assert negated and "&& false" not in negated[0][3], (
+        "a guard that binds nothing is negated as it always was; the new form is for patterns only")
+
+
 @needs_jvm
 @pytest.mark.proves("dev07-2-3", depth="component")
 def test_a_mutant_the_project_cannot_build_is_in_no_total(mutated):

@@ -70,10 +70,14 @@ public final class Mutants {
         private final String operator, where, text;
         private final long line;
         private final int from, to;
+        /** The text already carries its own reach probe, because wrapping it would change what it
+         *  means (a pattern binding does not survive being an argument). */
+        private final boolean probed;
 
-        Site(String operator, String where, long line, int from, int to, String text) {
+        Site(String operator, String where, long line, int from, int to, String text,
+             boolean probed) {
             this.operator = operator; this.where = where; this.line = line;
-            this.from = from; this.to = to; this.text = text;
+            this.from = from; this.to = to; this.text = text; this.probed = probed;
         }
 
         String operator() { return operator; }
@@ -82,6 +86,7 @@ public final class Mutants {
         int from() { return from; }
         int to() { return to; }
         String text() { return text; }
+        boolean probed() { return probed; }
     }
 
     private Mutants() { }
@@ -99,7 +104,8 @@ public final class Mutants {
         List<Mutant> found = new ArrayList<>(sites.size());
         for (Site site : sites) {
             found.add(new Mutant(site.operator(), site.where(), site.line(),
-                    source.substring(0, site.from()) + reached(site.text())
+                    source.substring(0, site.from())
+                            + (site.probed() ? site.text() : reached(site.text()))
                             + source.substring(site.to())));
         }
         return found;
@@ -239,7 +245,43 @@ public final class Mutants {
                     ? ((ParenthesizedTree) condition).getExpression() : condition;
             int from = (int) positions.getStartPosition(unit, inner);
             int to = (int) positions.getEndPosition(unit, inner);
-            if (from >= 0 && to > from) add(NEGATE_BRANCH, from, to, "!(" + source.substring(from, to) + ")");
+            if (from < 0 || to <= from) return;
+            String written = source.substring(from, to);
+            if (bindsWhenTrue(inner)) {
+                // **The guard that never matches, not its negation** (`dev07-2-3-sr9`). Negating
+                // `e instanceof Fill f` takes `f` out of scope in the body, so the mutant would not
+                // build and the dispatch of an event-driven class went untested. A conjunct that is
+                // always false keeps every binding the condition introduces in scope where it was,
+                // and loses the body the way a negation loses a condition. The reach probe is a
+                // conjunct of its own, in front: wrapping the condition in a call would be the
+                // same fault, because a binding does not pass through an argument.
+                add(NEGATE_BRANCH, from, to, "org.plumbspec.PlumbFlag.hit(true) && ("
+                        + written + ") && false", true);
+            } else {
+                add(NEGATE_BRANCH, from, to, "!(" + written + ")", false);
+            }
+        }
+
+        /** Whether this condition introduces a pattern binding in the branch taken when it is
+         *  true — a pattern at the top, or in a conjunct, never under a negation or an `||`, where
+         *  the binding is introduced for the other branch or for none. */
+        private boolean bindsWhenTrue(Tree condition) {
+            if (condition instanceof ParenthesizedTree)
+                return bindsWhenTrue(((ParenthesizedTree) condition).getExpression());
+            if (condition.getKind() == Tree.Kind.CONDITIONAL_AND) {
+                BinaryTree both = (BinaryTree) condition;
+                return bindsWhenTrue(both.getLeftOperand()) || bindsWhenTrue(both.getRightOperand());
+            }
+            if (condition instanceof InstanceOfTree) {
+                // `getPattern` arrived with patterns at Java 16, and this is compiled for Java 8,
+                // so it is asked for by name. A runtime without it cannot have parsed a pattern.
+                try {
+                    return InstanceOfTree.class.getMethod("getPattern").invoke(condition) != null;
+                } catch (ReflectiveOperationException absent) {
+                    return false;
+                }
+            }
+            return false;
         }
 
         @Override
@@ -284,12 +326,16 @@ public final class Mutants {
          * fix would leave the next one to be discovered the same expensive way.
          */
         private void add(String operator, int from, int to, String text) {
+            add(operator, from, to, text, false);
+        }
+
+        private void add(String operator, int from, int to, String text, boolean probed) {
             // On the RAW mutation, before the reach probe is wrapped around it: every wrapped text
             // differs from its original, so checking the emitted form would make this test pass
             // always and let identity mutants back in.
             if (text.equals(source.substring(from, to))) return;
             found.add(new Site(operator, Name.of(classes.peek(), method),
-                    unit.getLineMap().getLineNumber(from), from, to, text));
+                    unit.getLineMap().getLineNumber(from), from, to, text, probed));
         }
     }
 }
