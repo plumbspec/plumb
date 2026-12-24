@@ -4,6 +4,13 @@ What each release gives you, and what to change to take it.
 
 ## Unreleased
 
+- **An interrupted Python or Java run no longer leaves processes of its own running.** The launcher stopped
+  the adapter, or the JVM, and handed what it had started to init: a process a test started, the
+  pytest judging each mutant on a Python run, and the compile or JVM in flight on a Java mutation
+  pass. It now stops the whole tree, as the .NET path does, before it puts your source back. A
+  terminal's Ctrl-C reached the whole group and hid this; an interrupt to the launcher alone, as a
+  wrapper or a cancelling CI step sends, did not. A Java suite that is not mutating was affected
+  too, by whatever its own tests had started.
 - **An interrupted .NET run, or one that outlives its limit, no longer leaves test processes running.**
   `dotnet test` starts the VSTest console, which starts the test host, and the launcher stopped only
   the first, so the other two were left to run against your build after the board had gone. It now

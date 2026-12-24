@@ -409,6 +409,84 @@ def test_a_pattern_guard_is_mutated_by_never_matching_and_the_mutant_builds(tmp_
 
 
 @needs_jvm
+@pytest.mark.skipif(os.name == "nt", reason="reads the process table with `ps`")
+@pytest.mark.proves("dev07-1-3", depth="component")
+def test_an_interrupted_java_mutation_pass_does_not_orphan_what_it_started(tmp_path):
+    """The mutation runner starts a compile and a JVM for every mutant, one level below it, and
+    stopping only the runner left the one in flight to init (`dev07-1-3-ur12`).
+
+    The in-flight process is frozen so it cannot finish by itself before it is looked for, and the
+    launcher alone is signalled: a terminal's Ctrl-C reaches the whole group and hides this.
+    """
+    import signal
+    import threading
+
+    source = JAVA / "sample" / "App.java"
+    before = source.read_bytes()
+
+    def table():
+        rows = {}
+        for line in subprocess.run(["ps", "-eo", "pid=,ppid=,args="], capture_output=True,
+                                   text=True).stdout.splitlines():
+            parts = line.split(None, 2)
+            if len(parts) == 3:
+                rows[int(parts[0])] = (int(parts[1]), parts[2])
+        return rows
+
+    def under(root):
+        rows, found, pending = table(), {}, [root]
+        while pending:
+            parent = pending.pop()
+            for pid, (ppid, args) in rows.items():
+                if ppid == parent and pid not in found:
+                    found[pid] = args
+                    pending.append(pid)
+        return found
+
+    run = subprocess.Popen(
+        [sys.executable, "-m", "plumb.cli", "board", "--mutation", "--project", str(JAVA)],
+        cwd=REPO, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        start_new_session=True,
+        env={**os.environ, "PYTHONPATH": str(REPO / "src"), "XDG_CACHE_HOME": str(tmp_path)})
+    threading.Thread(target=lambda: list(run.stderr), daemon=True).start()
+    started: dict[int, str] = {}
+    try:
+        deadline = time.time() + 240
+        while time.time() < deadline and run.poll() is None:
+            now = under(run.pid)
+            rows = table()
+            deeper = [pid for pid in now if rows.get(pid, (0,))[0] in now
+                      and ("javac" in now[pid] or "java " in now[pid])]
+            if deeper and source.read_bytes() != before:
+                started = now
+                for pid in deeper:
+                    os.kill(pid, signal.SIGSTOP)
+                break
+            time.sleep(0.05)
+        assert len(started) >= 2, "the premise: a mutant's own process was running under the runner"
+
+        time.sleep(0.3)
+        os.kill(run.pid, signal.SIGINT)
+        run.wait(timeout=40)
+        time.sleep(2)
+        rows = table()
+        survivors = {pid: rows[pid][1] for pid in started if pid in rows}
+
+        assert not survivors, ("interrupted, and these were left running: "
+                               + "; ".join(f"{p} {a[:60]}" for p, a in survivors.items()))
+        assert source.read_bytes() == before, "and the sample's source has to be back as well"
+    finally:
+        for pid in started:
+            try:
+                os.kill(pid, signal.SIGKILL)       # only what this run started
+            except OSError:
+                pass
+        if run.poll() is None:
+            run.kill()
+        source.write_bytes(before)
+
+
+@needs_jvm
 @pytest.mark.proves("dev07-5-2", depth="component")
 def test_a_board_over_a_build_another_version_ran_over_says_so():
     """A first board after a version bump read `dispatched` on every story, and a clean build fixed it.
