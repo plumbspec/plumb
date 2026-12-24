@@ -2,7 +2,16 @@
 
 What each release gives you, and what to change to take it.
 
-## Unreleased
+## 0.11.0 — a run that leaves nothing behind
+
+Most of this release comes from running Plumb against real projects and watching what it left
+behind. An interrupted run now stops everything it started, on all three adapters, and puts your
+source back when it was mutating. Java mutation no longer scores a mutant your compiler refused,
+and mutates a branch that tests a type and binds it. Two runs of one project no longer share a
+directory, and a mutation run holds the project while it rewrites your source. Several diagnostics
+now name the likelier cause.
+
+**A run you interrupt leaves nothing behind.**
 
 - **An interrupted Python or Java run no longer leaves processes of its own running.** The launcher stopped
   the adapter, or the JVM, and handed what it had started to init: a process a test started, the
@@ -16,42 +25,40 @@ What each release gives you, and what to change to take it.
   the first, so the other two were left to run against your build after the board had gone. It now
   stops the whole tree, asking first and insisting after a few seconds. A terminal's Ctrl-C reached
   the whole group and hid this; an interrupt to the launcher alone, as a wrapper or a cancelling CI
-  step sends, did not. Found by running it, with the test host frozen so the suite could not end by
-  itself.
+  step sends, did not.
 - **A Python mutation run you interrupt now stops and puts your source back.** Interrupting the launcher
   alone, as a wrapper or a cancelling CI step does, left the adapter mutating in the background, a
   mutant in your tree and the parked original behind it, with only a traceback to show for it. The
   launcher now stops the adapter, restores the file and names it, as a Java run already did. A
   terminal's Ctrl-C reaches the adapter too and was never affected.
-- **A .NET run that meets no production assembly now says when a pattern is a name.** Like a Java
-  class pattern, an assembly pattern with no `*` matches that one assembly exactly, so
-  `production = ["Acme"]` finds none, and the run named only "check that `production` names the
-  production assemblies". It now names each pattern with no `*` and what to write.
-- **The Maven command Plumb prints now works on a build of several modules.** `dependency:build-classpath`
-  writes its file once per module, so the line that read only the root's left the classpath with no
-  JUnit on it, and the next failure blamed your build for Plumb's instruction. With more than one
-  module the printed line now reads every module's dependencies and keeps empty entries off the
-  classpath, since an empty entry means the current directory.
-- **A Java `production` pattern that matches one class says so when a run weaves nothing.** A pattern
-  matches a class by name unless it ends in `*`, so `production = ["com.acme"]` instruments nothing,
-  and the run's only explanation was the production classes sitting under a test root. It now names
-  each pattern with no `*` and what to write: `com.acme.*` for a package and everything under it. The
-  configuration page says the same.
-- **A Java board says so when your build was not rebuilt since another version of plumb ran over it.**
-  On a pilot, the first board after a version bump read `dispatched` on every story and proved none;
-  after a clean build the same tree proved 42. The board now notes which version last ran over a
-  build output and whether the output has changed since, and prints before the run: `java: this
-  build output has not been rebuilt since plumb 0.10.0 ran over it — if every story reads
-  `dispatched`, do a clean build first`. Said once; the run goes on. The record is kept in your
-  cache, never in your project. It starts with this version, so upgrading *from* one that kept no
-  record says nothing, and it covers Java only. A mutation run no longer needs a clean build after
-  it: it compiles into its own directory and leaves your build output alone.
+- **Ctrl-C during a Java run puts your source back.** A mutation run rewrites your source in place,
+  and stopping it left the mutant in your working tree: `git status` went red, and the next board
+  ran against code you never wrote. An interrupted run now stops the JVM, puts the parked original
+  back, and says which file: `mutation: put back src/main/java/…/Bars.java — a previous run was
+  interrupted mid-mutant`. This holds for the suite phase and the mutation phase. A run killed
+  outright, with `kill -9` or a lost machine, is still recovered by the next board, as before.
 - **A Java mutation run that was killed puts your source back byte for byte.** The original was parked
   through the machine's default charset and read back as UTF-8, so on a JVM whose default is not
   UTF-8, such as a POSIX locale in a CI container on Java 8 to 17, recovering from a killed run
   rewrote any non-ASCII character in your source as something else. Silent: it still compiled.
   A source file that is not UTF-8 at all came back wrong under any default. It now parks and restores
   the file's own bytes. An ordinary run, which restores the bytes it read, was never affected.
+- **The mutation banner says what the run does to your working tree.** After the cost, Python and
+  Java both print: `mutation: your source is rewritten in place while this runs — don't commit,
+  check out or edit it until it finishes; Ctrl-C puts it back`. The window was always there, and
+  `git status` going red mid-run was how it got noticed.
+
+**Mutation counts what it can build.**
+
+- **A mutant your project cannot build is no longer counted against you.** Java mutation counts
+  only the mutants that compiled and ran. One the compiler refuses is left out of every story's
+  total and out of its survivors, and the run says how many it left out:
+  `3 mutants would not compile and are not counted in any story's total`. Two cases that did this
+  are a negated `if (o instanceof Foo f)`, where `f` goes out of scope, and a `return` inside a
+  lambda in a `boolean` method, which is swapped for `!("x")`. Each was an unkillable survivor that
+  held its story under 100%. The rule is the build's, not a list of constructs, so a case nobody
+  has met yet is covered. **Expect killed-out-of-total to rise on a project that had any;** compare
+  ratios only within one version. A story left with no built mutant reports no score, not a zero.
 - **A branch that tests a type and binds it is now mutated.** On Java 16 or later,
   `if (e instanceof Fill f) { … f.price() … }` was negated into `if (!(e instanceof Fill f))`, which
   takes `f` out of scope, so the mutant could not be built and the branch went untested. In an
@@ -64,12 +71,9 @@ What each release gives you, and what to change to take it.
   is left out of the totals, as any mutant the compiler refuses is. **Expect more mutants on a
   project that dispatches on patterns, and its ratio to move either way:** compare ratios only
   within one version.
-- **The MCP server keeps each board whole, and `story` reads the last to finish.** The board the
-  server kept for `story` was one file per project, so a second board began over the first's. Each
-  board now has a file of its own, published whole when it finishes, and the last few are kept. A
-  board that cannot run no longer leaves an older board for `story` to answer from as though it were
-  the last: `story` says to call `board` first, as it did before. Two servers on one project, or
-  two boards in a row, no longer collide.
+
+**Two runs of one project do not collide.**
+
 - **Two runs of one project no longer share a directory, and a mutation run holds the project.** Each
   run now has a directory of its own under the project's, so a second board never begins over the
   first's run file and manifest; the last five are kept. A board begun while `--mutation` is running,
@@ -80,10 +84,15 @@ What each release gives you, and what to change to take it.
   progress. Before this, a board begun during a mutation run restored the parked original from under
   it. Plain boards still run side by side. **Where a reader of "the last run's files" looked** is
   now the last run's directory, not one shared one; `plumb footprint` names the runs directory.
-- **The mutation banner says what the run does to your working tree.** After the cost, Python and
-  Java both print: `mutation: your source is rewritten in place while this runs — don't commit,
-  check out or edit it until it finishes; Ctrl-C puts it back`. The window was always there, and
-  `git status` going red mid-run was how it got noticed.
+- **The MCP server keeps each board whole, and `story` reads the last to finish.** The board the
+  server kept for `story` was one file per project, so a second board began over the first's. Each
+  board now has a file of its own, published whole when it finishes, and the last few are kept. A
+  board that cannot run no longer leaves an older board for `story` to answer from as though it were
+  the last: `story` says to call `board` first, as it did before. Two servers on one project, or
+  two boards in a row, no longer collide.
+
+**The run says what it could not tell you.**
+
 - **A board where every passing citation read `dispatched` says the build may be stale.** On a
   pilot, a first board after a version bump and a mutation run, without a clean build, gave
   `dispatched` on all 42 stories and proved none; after `mvn clean` the same tree proved 42. The
@@ -91,36 +100,66 @@ What each release gives you, and what to change to take it.
   over at least five of them: do a clean build and run again, and if the same board returns the
   hand-offs are real. It is advice: no verdict moves, because a project whose one front door hands
   off to a pool reads the same way. It does not find the stale file; it tells you to look.
-- **Ctrl-C during a Java run puts your source back.** A mutation run rewrites your source in place,
-  and stopping it left the mutant in your working tree: `git status` went red, and the next board
-  ran against code you never wrote. An interrupted run now stops the JVM, puts the parked original
-  back, and says which file: `mutation: put back src/main/java/…/Bars.java — a previous run was
-  interrupted mid-mutant`. This holds for the suite phase and the mutation phase. A run killed
-  outright, with `kill -9` or a lost machine, is still recovered by the next board, as before.
+- **A Java board says so when your build was not rebuilt since another version of plumb ran over it.**
+  On a pilot, the first board after a version bump read `dispatched` on every story and proved none;
+  after a clean build the same tree proved 42. The board now notes which version last ran over a
+  build output and whether the output has changed since, and prints before the run: `java: this
+  build output has not been rebuilt since plumb 0.10.0 ran over it — if every story reads
+  `dispatched`, do a clean build first`. Said once; the run goes on. The record is kept in your
+  cache, never in your project. It starts with this version, so upgrading *from* one that kept no
+  record says nothing, and it covers Java only. A mutation run no longer needs a clean build after
+  it: it compiles into its own directory and leaves your build output alone.
+- **A Java `production` pattern that matches one class says so when a run weaves nothing.** A pattern
+  matches a class by name unless it ends in `*`, so `production = ["com.acme"]` instruments nothing,
+  and the run's only explanation was the production classes sitting under a test root. It now names
+  each pattern with no `*` and what to write: `com.acme.*` for a package and everything under it. The
+  configuration page says the same.
+- **A .NET run that meets no production assembly now says when a pattern is a name.** Like a Java
+  class pattern, an assembly pattern with no `*` matches that one assembly exactly, so
+  `production = ["Acme"]` finds none, and the run named only "check that `production` names the
+  production assemblies". It now names each pattern with no `*` and what to write.
+- **The Maven command Plumb prints now works on a build of several modules.** `dependency:build-classpath`
+  writes its file once per module, so the line that read only the root's left the classpath with no
+  JUnit on it, and the next failure blamed your build for Plumb's instruction. With more than one
+  module the printed line now reads every module's dependencies and keeps empty entries off the
+  classpath, since an empty entry means the current directory.
 - **The `grounding.inert` advice says what a structural subject is held to.** It sent you to
   re-declare the subject as structural and stopped, so a test that runs the code came back as
   `structural.executed`. It now adds: a structural citation must stay inert, reading the shape
   (source text, an import graph) and never executing it.
-- **A mutant your project cannot build is no longer counted against you.** Java mutation counts
-  only the mutants that compiled and ran. One the compiler refuses is left out of every story's
-  total and out of its survivors, and the run says how many it left out:
-  `3 mutants would not compile and are not counted in any story's total`. Two cases that did this
-  are a negated `if (o instanceof Foo f)`, where `f` goes out of scope, and a `return` inside a
-  lambda in a `boolean` method, which is swapped for `!("x")`. Each was an unkillable survivor that
-  held its story under 100%. The rule is the build's, not a list of constructs, so a case nobody
-  has met yet is covered. **Expect killed-out-of-total to rise on a project that had any;** compare
-  ratios only within one version. A story left with no built mutant reports no score, not a zero.
-- **`plumb --help` and the README no longer carry the paragraph about plumbspec's services.** The
-  command and its documentation describe the tool; the pointer to enrolling is still said where a
-  push has nowhere to go.
-- **`plumb --help` says that `board` runs your tests.** The tagline and the `board` line now say
-  it runs them and reports which stories they prove, where `board` read as a report on a run you had
-  already done.
+
+**The command line.**
+
 - **`plumb board --cited` lists what your tests cite, without running them.** One id a line, or
   with `--json` `{"cited": ["ORD-1", "ORD-2"]}`. Python, Java and .NET each answer from their own
   adapter, so another tool, such as goldspec, asks plumb what is cited instead of reading your
   tests itself. `{"cited": []}` means your tests cite nothing. When an adapter cannot read them, a
   test file that does not collect for example, there is no list and the exit code is `2`.
+- **`plumb --help` says that `board` runs your tests.** The tagline and the `board` line now say
+  it runs them and reports which stories they prove, where `board` read as a report on a run you had
+  already done.
+- **`plumb --help` and the README no longer carry the paragraph about plumbspec's services.** The
+  command and its documentation describe the tool; the pointer to enrolling is still said where a
+  push has nowhere to go.
+
+**What to change.**
+
+- **Nothing is required.** The command line is unchanged apart from `plumb board --cited`.
+- **Do not begin a second run of a project while `--mutation` is running on it.** It is refused,
+  names the run that holds the project, and exits `2`. A CI that runs two boards on one checkout
+  at once and mutates in either needs them one after the other. Plain boards still run side by side.
+- **A script that read "the last run's files" from one directory** now reads the last run's
+  directory under the project's runs directory. `plumb footprint` names it.
+- **Compare mutation ratios only within one version.** On Java the killed-out-of-total can rise
+  where a mutant could not be built, and a project that dispatches on patterns has more mutants.
+- **A `production` pattern with no `*` at the end names one class, or one assembly.** If you meant a
+  package or a family, end it with `.*`. A run that wove nothing now says so.
+
+**Still not in this release.** Mutation for .NET. A Java test that inspects shape through reflection
+without running the code reads `untouched` and cannot prove a structural story, because only a
+file read, through `Files` or `getResourceAsStream`, is seen as a read; read the class file or the
+source that way instead. The build-staleness
+note covers Java only.
 
 ## 0.10.0 — the board as an agent's tool
 
