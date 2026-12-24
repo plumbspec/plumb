@@ -33,13 +33,6 @@ The PM runs a closed, agile loop that still keeps a schedule.
 proven story in about fifteen minutes. [All the documentation](docs/README.md) is organised
 by what you are trying to do, and says who each page is for.
 
-**plumbspec's services** — what is free, what is paid, and how to reach each — are listed at
-[plumbspec.org](https://plumbspec.org). To enrol a machine, run this on the machine you are
-enrolling, then press **Add this machine** in the mail the service sends. Nothing is copied, saved or
-placed by hand:
-
-    plumb account open --email you@example.com
-
 **Already installed?** [CHANGELOG.md](CHANGELOG.md) says what each release changed and whether
 taking it asks anything of you.
 
