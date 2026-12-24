@@ -27,6 +27,11 @@ public final class Mutate {
     /** Owned by {@link Rescue}, which puts it back — recovery holds at a floor mutation does not. */
     public static final String RESCUE = Rescue.PARKED;
 
+    /** What the run does to the adopter's tree, said where they can still stop (`dev07-2-2`). The
+     *  same sentence the Python adapter prints, so what a person learns on one holds on the other. */
+    static final String WORKING_TREE_NOTICE = "mutation: your source is rewritten in place while this "
+            + "runs \u2014 don't commit, check out or edit it until it finishes; Ctrl-C puts it back";
+
     /** A mutant can make a loop never terminate — negating a `while` is one of three operators. */
     private static final int TIMEOUT_SECONDS = 120;
 
@@ -107,6 +112,7 @@ public final class Mutate {
                         + "(%.1fs compile+JVM floor, measured here), plus the tests themselves%n",
                 pairs, runnable, jobs.size(),
                 duration(jobs.size() * mutate.floor(plans)), mutate.floor(plans));
+        System.out.println(WORKING_TREE_NOTICE);
 
         long started = System.nanoTime();
         // THIS is the long phase — the suite pass is seconds and this is minutes to hours — so it

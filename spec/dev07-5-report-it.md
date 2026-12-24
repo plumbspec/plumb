@@ -126,6 +126,10 @@ flowchart TD
     that archetype is held to, because the reader's next verdict is decided by it: a structural
     subject's citation reads the artifact and never executes it, so a test that runs the code
     reads `structural.executed` and not proven
+  * dev07-5-2-ur15 - a run in which every passing citation reads `dispatched`, over enough
+    citations that agreement means something, says so as a run condition, because that many
+    hand-offs agreeing is far more often the instrument or stale build state than the project;
+    it advises a clean build and never changes a verdict
 
 #### System Requirements
   * dev07-5-2-sr1 - every code a build can emit resolves to its prose; what is guaranteed is that

@@ -92,6 +92,9 @@ flowchart TD
   * dev07-2-2-ur2 - the price is per story, so a caller picks a subject they can afford
   * dev07-2-2-ur3 - the price is a floor and says so, and is revised from the first completed
     mutant — while stopping is still free
+  * dev07-2-2-ur4 - the price is followed by what the run does to the working tree: the source is
+    rewritten in place until the run ends, so the person is told not to commit, check out or edit
+    it meanwhile, and that stopping the run puts it back
 
 #### System Requirements
   * dev07-2-2-sr1 - the count comes from one parse, never from generating the mutants

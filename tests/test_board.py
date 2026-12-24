@@ -767,6 +767,43 @@ def test_a_cited_story_that_passed_and_is_still_unproven_says_which_reason():
 
 
 @pytest.mark.proves("dev07-5-2", depth="component")
+def test_a_run_where_every_passing_citation_dispatched_says_the_build_may_be_stale():
+    """Forty-two stories came back `dispatched` at once, and 42 were proven after `mvn clean`.
+
+    Nothing about the project had changed: stale instrumented classes from an earlier mutation run
+    sat in `target/`, the observer saw nothing it recognised, and every wiring fact fell back to
+    `dispatched` — with advice about wrapping executors that were fine. A reader who trusts the
+    board goes and rewires them. That many hand-offs agreeing is far more often the instrument or
+    the build than the project, and the board is the only place that sees all of them at once.
+
+    Advice only: no verdict moves, because a project whose front door really does hand off to a pool
+    reads exactly like this, and the board cannot tell the two apart.
+    """
+    from plumb.core.gate import ALL_DISPATCHED
+    from plumb.core.manifest import DISPATCHED
+
+    def run(dispatched, others=()):
+        stories = {f"s{i}": Story(citations=(Citation("t", "wiring", PASSED, DISPATCHED),))
+                   for i in range(dispatched)}
+        stories.update({f"o{i}": Story(citations=(Citation("t", "wiring", PASSED, g),))
+                        for i, g in enumerate(others)})
+        return Board.render(Manifest(stories=stories, observed_tests=dispatched + len(others))
+                            ).as_dict()
+
+    uniform = run(6)
+    assert ALL_DISPATCHED in [c["code"] for c in uniform["conditions"]]
+    assert {s["status"] for s in uniform["stories"].values()} == {"passed-wiring-not-verified"}, (
+        "the verdicts are the ones the facts earn; this is advice about the facts")
+
+    assert ALL_DISPATCHED not in [c["code"] for c in run(6, ("grounded",))["conditions"]], (
+        "one citation that grounded shows the instrument works, and the hand-offs are the project's")
+    assert ALL_DISPATCHED not in [c["code"] for c in run(2)["conditions"]], (
+        "two stories agreeing says nothing, and a small project is not told its build is stale")
+    prose = [c for c in uniform["conditions"] if c["code"] == ALL_DISPATCHED][0]
+    assert "clean build" in prose["next_step"], "a reader needs the move, not only the suspicion"
+
+
+@pytest.mark.proves("dev07-5-2", depth="component")
 def test_advice_to_declare_a_structural_subject_says_what_structural_is_held_to():
     """The `grounding.inert` hint sent a reader to declare the subject structural and stopped.
 

@@ -28,6 +28,7 @@ from plumb.core.manifest import (
     UNGROUNDED,
     INERT,
     NOT_CHECKED,
+    PASSED,
     UNTOUCHED,
     Manifest,
     Story,
@@ -164,6 +165,14 @@ ADAPTER_ABSENT = "adapter.absent"
 #: `ADAPTER_ABSENT` is: it is true of every citation at once, and hanging it on each of them would
 #: say a thousand times what happened once.
 OBSERVATION_FAILED = "observation.failed"
+#: Every passing citation in the run read `dispatched` (`dev07-5-2`). Run-level because it is a fact
+#: about the whole run and means nothing on any one story: a story that hands work to a pool is
+#: ordinary, and forty of them agreeing is not.
+ALL_DISPATCHED = "grounding.all-dispatched"
+#: How many passing citations have to agree before agreement says anything. Below it a small
+#: project whose one front door really does hand off to a pool would be told its build is stale.
+#: A floor on the evidence, not a threshold on the project: nothing here scales with the suite.
+ALL_DISPATCHED_FLOOR = 5
 
 #: Rungs whose claim is *about* reaching the wired system. A citation claiming one of these whose
 #: execution never grounded is lying about its depth, and grounding is the mechanical check on an
@@ -395,6 +404,18 @@ CONDITIONS = {
         example="`not-checked` here does NOT mean you declared no entry points — if you declared "
                 "them, they are not the thing to go and look at",
     ),
+    ALL_DISPATCHED: Condition(
+        code=ALL_DISPATCHED,
+        what="every passing citation in this run reads `dispatched` — handed to a thread the adapter "
+             "could not follow — which is far more often the instrument or a stale build than "
+             "that many real hand-offs agreeing",
+        next_step="do a clean build of the project and its tests, then run again; if the same "
+                  "board comes back the hand-offs are real, and wrapping the executor is the "
+                  "move the `grounding.dispatched` advice gives",
+        example="after a version bump or a mutation run, classes the observer no longer recognises "
+                "can be left in the build output, and every story reads `dispatched` until the "
+                "build is cleaned",
+    ),
     ADAPTER_ABSENT: Condition(
         code=ADAPTER_ABSENT,
         what="an adapter this project declares did not run, so a language is missing from this "
@@ -491,6 +512,13 @@ def run_conditions(manifest: Manifest, namespaces=(), absent_adapters=(),
         # that ran blind has said everything except one thing, and a reader who cannot tell those
         # apart does not know whether the results above are worth anything (`dev07-1-3`).
         codes.append(OBSERVATION_FAILED)
+    # A fact about the run read off every citation at once, which no one story can see. Advice and
+    # nothing more: the verdicts are what the facts earn, and a project whose front door hands off
+    # to a pool reads exactly like a stale build (`dev07-5-2`).
+    passing = [c.grounding for story in manifest.stories.values()
+               for c in story.citations if c.result == PASSED]
+    if len(passing) >= ALL_DISPATCHED_FLOOR and all(g == DISPATCHED for g in passing):
+        codes.append(ALL_DISPATCHED)
     if ignored:
         codes.append(CONFIG_IGNORED)
     return tuple(codes)

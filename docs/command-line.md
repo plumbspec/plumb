@@ -228,6 +228,7 @@ is finite, and this is it:
 | `structural.executed` | a structural subject's citing test ran production code, so it exercised the shape rather than reading it |
 | `observation.none` | no tests were observed at all, so there was nothing to derive from |
 | `observation.uncited` | tests ran and none of them cited a subject — nothing claimed yet, or citations that could not be read |
+| `grounding.all-dispatched` | every passing citation in the run reads `dispatched`, over at least five — far more often a stale build or the instrument than that many real hand-offs. Advice only: no verdict moves. Do a clean build and run again |
 | `config.ignored` | a setting in `plumb.toml` (or a leftover `[tool.plumb]`) is written where the run cannot use it — a key under the wrong section, an `endpoint`. Each is named above the board; the run carried on without it |
 | `spec.orphan` | a story id belongs to no declared spec — outside every namespace in `specs`. Carried on that story, and once for the run |
 | `adapter.absent` | an adapter this project declares did not run, so a language is missing |
