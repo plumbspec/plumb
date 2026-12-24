@@ -77,8 +77,8 @@ def user_level(run_cache: Path | None = None) -> tuple[Wrote, ...]:
               keep=False),
         Wrote(str(_home("XDG_CACHE_HOME", ".cache") / "plumb"),
               "a per-version cache the tool rebuilds when it is missing, and under `runs/` each "
-              "project's run file and manifest, keyed by its path — one board's input and output, "
-              "rewritten by the next one." + this_project, keep=False),
+              "project's runs, keyed by its path — a directory of one run's input and output "
+              "for each of the last few, so two runs at once never share one." + this_project, keep=False),
     )
 
 

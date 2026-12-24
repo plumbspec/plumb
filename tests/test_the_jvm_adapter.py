@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -163,9 +164,9 @@ def _work() -> Path:
     """
     sys.path.insert(0, str(REPO / "src"))
     from plumb.config import Config
-    from plumb.launch import _scratch
+    from plumb.launch import _latest
 
-    return _scratch(Config.find(JAVA))
+    return _latest(Config.find(JAVA))
 
 
 def adapter_is_built() -> bool:
@@ -225,9 +226,6 @@ def test_the_jvm_adapter_runs_a_suite_and_reports_what_it_watched(tmp_path):
     document exists is what the old code could already pass; asserting the facts only a live JDWP
     observer can produce is what it could not.
     """
-    manifest = _work() / "manifest.json"
-    manifest.unlink(missing_ok=True)
-
     # A subprocess, and a **timeout**, because the failure this replaces was a hang: the suite sat
     # suspended waiting for a debugger that never attached, so a test that called the launcher
     # in-process would have hung with it and reported nothing.
@@ -237,6 +235,9 @@ def test_the_jvm_adapter_runs_a_suite_and_reports_what_it_watched(tmp_path):
         env={**os.environ, "PYTHONPATH": str(REPO / "src")})
 
     assert done.returncode == 0, done.stderr[-3000:]
+    # Each run has a directory of its own, so there is no stale manifest to clear first, and the
+    # one that matters is the last run's (`dev07-3-2-sr3`).
+    manifest = _work() / "manifest.json"
     assert manifest.is_file(), "the run wrote no manifest at all"
     written = json.loads(manifest.read_text())
 
@@ -655,14 +656,13 @@ def test_a_long_run_says_where_it_has_got_to():
     project's own logging owns — thousands of lines of it on a real suite — and which a watcher
     would have to have been reading from the start to make sense of.
     """
-    progress = _work() / "progress.txt"
-    progress.unlink(missing_ok=True)
     done = subprocess.run(
         [sys.executable, "-m", "plumb.cli", "board", "--json", "--project", str(JAVA)],
         capture_output=True, text=True, cwd=REPO, timeout=900,
         env={**os.environ, "PYTHONPATH": str(REPO / "src")})
     assert done.returncode == 0, done.stderr[-2000:]
 
+    progress = _work() / "progress.txt"
     assert progress.is_file(), "the run reported no position at all"
     finished, discovered, when = progress.read_text().split()
     assert int(discovered) > 0, "the denominator is what makes a count an estimate"
@@ -951,14 +951,9 @@ def test_an_ordinary_board_puts_back_what_an_interrupted_mutation_left():
     disagree with themselves, and only `git status` said why. The Python adapter has always
     recovered on every run; this is the same rule on the other side.
     """
-    # **The scratch is shared, and this test is the only one that writes to it.** `mutated_board` is
-    # module-scoped: one mutation board runs, and every mutation test below reads its manifest,
-    # `wired.txt` and `scores.tsv` back out of the work directory. A second board over the same
-    # project overwrites all three, so this test — which must run a real board to prove the
-    # recovery — puts the fixture's artefacts back when it is done. Without that it silently broke
-    # two mutation tests, and only in a full run, which reads exactly like a flake.
-    work = _work()
-    kept = {f: f.read_bytes() for f in work.glob("*") if f.is_file()} if work.is_dir() else {}
+    sys.path.insert(0, str(REPO / "src"))
+    from plumb import runs
+    from plumb.config import Config
 
     app = JAVA / "sample" / "App.java"
     original = app.read_text()
@@ -968,8 +963,16 @@ def test_an_ordinary_board_puts_back_what_an_interrupted_mutation_left():
     declared = re.search(r'PARKED\s*=\s*"([^"]+)"',
                          (JAVA / "adapter/src/main/java/org/plumbspec/Rescue.java").read_text())
     assert declared, "Rescue no longer declares PARKED, and this test is guessing"
-    rescue = _work() / declared.group(1)
-    _work().mkdir(parents=True, exist_ok=True)
+
+    # A run that died, as a killed one leaves it: its own directory, an owner whose process is
+    # gone, and the original parked inside (`dev07-2-3-sr8`). Each run has a directory of its own,
+    # so this is no longer a file beside the next run's but a run the next one has to look for.
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait()
+    dead = runs.project_dir(Config.find(JAVA).root) / f"{time.time_ns():020x}-{gone.pid}"
+    dead.mkdir(parents=True)
+    runs.write_owner(dead, runs.stamp(pid=gone.pid, mutating=True))
+    rescue = dead / declared.group(1)
     try:
         rescue.write_text(f"{app.resolve()}\n{original}")
         app.write_text(original.replace(
@@ -988,8 +991,7 @@ def test_an_ordinary_board_puts_back_what_an_interrupted_mutation_left():
     finally:
         app.write_text(original)
         rescue.unlink(missing_ok=True)
-        for f, was in kept.items():
-            f.write_bytes(was)
+        shutil.rmtree(dead, ignore_errors=True)
 
 
 @pytest.mark.proves("dev07-1-3", depth="unit")

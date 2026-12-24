@@ -36,9 +36,9 @@ def _members(edges, separator):
 
 def _java_work() -> Path:
     from plumb.config import Config
-    from plumb.launch import _scratch
+    from plumb.launch import _latest
 
-    return _scratch(Config.find(JAVA))
+    return _latest(Config.find(JAVA))
 
 
 def adapter_is_built() -> bool:

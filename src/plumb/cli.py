@@ -556,7 +556,7 @@ def cmd_footprint(args) -> int:
     """
     from plumb import footprint
     from plumb.config import Config, InvalidConfig
-    from plumb.launch import _scratch
+    from plumb.launch import _runs_dir
 
     try:
         config = Config.find(args.project)
@@ -578,7 +578,7 @@ def cmd_footprint(args) -> int:
     sections = (("in this project — your repository already carries these",
                  footprint.in_project(config, Path(args.project))),
                 ("outside it — the half a repository does not carry",
-                 footprint.user_level(_scratch(config))),
+                 footprint.user_level(_runs_dir(config))),
                 # Last, and named as theirs. A module's state is invisible to whoever is deciding
                 # what to protect otherwise, and the core stops being able to answer for it the
                 # moment a capability moves out (`dev08-1-2-ur2`). Omitted entirely where no module

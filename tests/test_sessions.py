@@ -551,7 +551,7 @@ def test_the_footprint_says_which_places_exist_and_names_this_project_s_cache(mo
     path" with no path, sent a reader to work out both by hand."""
     from plumb import cli
     from plumb.config import Config
-    from plumb.launch import _scratch
+    from plumb.launch import _runs_dir
 
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
@@ -563,7 +563,7 @@ def test_the_footprint_says_which_places_exist_and_names_this_project_s_cache(mo
     assert "present" in entry("plumb.toml"), shown
     assert "absent" in entry("history.jsonl"), "nothing has been recorded yet"
     assert "absent" in entry(str(tmp_path / "config")), shown
-    assert str(_scratch(Config.find(root))) in shown, "this project's own cache directory, named"
+    assert str(_runs_dir(Config.find(root))) in shown, "this project's own cache directory, named"
 
 
 @pytest.mark.proves("dev00-1-4", depth="component")
