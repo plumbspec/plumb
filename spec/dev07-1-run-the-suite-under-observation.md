@@ -67,6 +67,10 @@ flowchart TD
   * dev07-1-1-sr4 - a module answered by an installed artifact of itself is said as that, and
     never as a missing directory
   * dev07-1-1-sr5 - the check reads a declared build tool; a project with none is asked nothing
+  * dev07-1-1-sr6 - the remedy for a project of several modules reads every module's own
+    dependencies, because the build tool writes them module by module and the root of the build
+    holds none of them; a remedy that follows its own steps and still leaves the runtime without
+    its test framework blames the project for the tool's instruction
 
 #### Non-Functional Requirements
   * dev07-1-1-nfr1 - a refusal says how to proceed anyway, and what proceeding costs
@@ -272,6 +276,10 @@ flowchart TD
     catch orphaned code — never a silent skip
   * dev07-1-4-ur7 - an entry point is matched against the names a trace records, so a declared
     entry point holds whichever runtime observed it
+  * dev07-1-4-ur8 - a run that instrumented nothing names every declared production pattern that
+    matches one class exactly, because a pattern meant for a package and written as a name is a
+    surface of nothing, and the reader looking for it in their build layout has looked in the
+    wrong place
 
 #### System Requirements
   * dev07-1-4-sr1 - `grounded` is read from the window, kept as dev07-1-3-sr05 keeps it:

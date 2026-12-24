@@ -339,6 +339,24 @@ def _end_runs() -> None:
         runs.end(_OPEN.pop())
 
 
+def _name_the_exact_patterns(config: Config, say: Callable[[str], None]) -> None:
+    """Say which declared patterns match one class exactly, when a run instrumented nothing
+    (`dev07-1-4-ur8`).
+
+    A Java surface pattern matches a class by name unless it ends in `*`, and the one worked example
+    an adopter has is a class name, which reads as a prefix. `production = ["cryptmesh"]` wove nothing
+    across 475 files, and the run named a different cause — the production classes sitting under a
+    test root — and sent the reader through their build layout for a missing character. The runner
+    cannot be the one to say it, because the declared patterns are the launcher's: so this speaks
+    after the runner has, and only about the patterns that could be that cause.
+    """
+    for pattern in config.production:
+        if isinstance(pattern, str) and not pattern.endswith("*"):
+            say(f"java: `{pattern}` matches the one class named {pattern} exactly. To take a package "
+                f"and everything under it, end the pattern with `.*` (`{pattern}.*`); to take every "
+                f"name that starts with it, end it with `*` (`{pattern}*`)")
+
+
 def _build_note(config: Config, build_dirs, say: Callable[[str], None]) -> None:
     """Say so when this build output has not been rebuilt since another version ran over it
     (`dev07-5-2-ur16`).
@@ -595,6 +613,8 @@ def _java(config: Config, *, mutation: bool, report: Callable[[str], None] | Non
         say("java: " + " · ".join(f"{count} {word}" for word, count in sorted(tally.items()))
             + "   (--tests names them)")
     observation_failed = NOTHING_INSTRUMENTED in log
+    if observation_failed:
+        _name_the_exact_patterns(config, say)
 
     if mutation:
         # REFUSED WHERE THE SCOPE CANNOT BE COLLECTED, rather than run over a scope of nothing.
@@ -832,12 +852,28 @@ def _maven_fix(outputs: list) -> str:
     Generated rather than templated because the order is the whole point, and a hint that says
     *<each directory above>* leaves the reader to choose one — which is how the wrong one gets
     chosen.
+
+    **Several modules read every module's dependencies** (`dev07-1-1-sr6`). `build-classpath` writes
+    its file once per module, beside that module, so the root of a reactor — which has no
+    dependencies of its own — holds an empty file, and a remedy that read only that one produced a
+    classpath of output directories and nothing else. The first thing missing was JUnit.
     """
     listed = ":".join(str(one) for one, _ in outputs) or "target/test-classes:target/classes"
+    modules = list(dict.fromkeys(Path(one).parent.parent for one, _ in outputs))
+    if len(modules) > 1:
+        deps = " ".join(f"'{module / 'target' / 'plumb-deps.txt'}'" for module in modules)
+        # A separator before each file and the empty ones squeezed out: an empty entry on a
+        # classpath means the current directory, and a module with no dependencies leaves one.
+        build = (f"    {{ printf '%s' '{listed}'; for f in {deps}; do printf ':'; cat \"$f\"; done; }} "
+                 "| sed -e 's/::*/:/g' -e 's/:$//' > target/plumb-classpath.txt\n\n"
+                 "  `build-classpath` writes each module's dependencies beside that module, so the\n"
+                 "  build's root holds an empty file and this reads every module's.\n")
+    else:
+        build = (f"    {{ printf '%s:' '{listed}'; cat target/plumb-deps.txt; }} "
+                 "> target/plumb-classpath.txt\n\n")
     return ("    mvn -q test-compile dependency:build-classpath "
             "-Dmdep.outputFile=target/plumb-deps.txt\n"
-            f"    {{ printf '%s:' '{listed}'; cat target/plumb-deps.txt; }} "
-            "> target/plumb-classpath.txt\n\n"
+            + build +
             "  Test outputs FIRST, then main outputs, then the dependencies — Surefire's own\n"
             "  order. Both directories carry the resources Maven copied into them, so whichever\n"
             "  comes first wins, and `application.properties` is the one that bites.")

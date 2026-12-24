@@ -1074,6 +1074,35 @@ def test_inert_is_withheld_when_nothing_instrumented_the_surface(tmp_path):
 
 
 @needs_jvm
+@pytest.mark.proves("dev07-1-4", depth="component")
+def test_a_surface_that_names_a_class_and_matched_none_says_what_a_name_matches(tmp_path):
+    """`production = ["cryptmesh"]` wove nothing across 475 files, and the run sent the reader to their layout.
+
+    A Java pattern matches one class exactly unless it ends in `*`, and the only worked example an
+    adopter has is a class name, which reads as a prefix. The run said the production classes might
+    be under a test root, which is true of a different cause and sends a reader through their build
+    for what was a missing character. It has to name the pattern that matches a class exactly.
+    """
+    (tmp_path / "plumb.toml").write_text(
+        'adapter = "java"\nproduction = ["Ap", "org.plumbspec.*"]\n'
+        f'[java]\ntests = "{JAVA / "sample" / "target" / "test-classes"}"\n'
+        f'classpath_file = "{JAVA / "build" / "classpath.txt"}"\n')
+
+    done = subprocess.run([sys.executable, "-m", "plumb.cli", "board", "--project", str(tmp_path)],
+                          capture_output=True, text=True, cwd=REPO, timeout=900,
+                          env={**os.environ, "PYTHONPATH": str(REPO / "src"),
+                               "XDG_CACHE_HOME": str(tmp_path / "cache")})
+
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert "nothing was instrumented" in done.stderr, "the premise: this run wove nothing"
+    assert "`Ap`" in done.stderr and "exactly" in done.stderr, (
+        "the run named a cause that is not this one and left the pattern unnamed:\n"
+        + done.stderr[-1500:])
+    assert "`org.plumbspec.*`" not in done.stderr, "a pattern that ends in a star was blamed"
+    assert "Ap*" in done.stderr, "and it has to say what to write instead"
+
+
+@needs_jvm
 @pytest.mark.parametrize("charset", ["UTF-8", "ISO-8859-1", "US-ASCII"])
 @pytest.mark.parametrize("encoding_of_the_source", ["utf-8", "latin-1"])
 @pytest.mark.proves("dev07-2-3", depth="component")

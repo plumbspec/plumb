@@ -409,6 +409,49 @@ def test_the_remedy_prepends_in_the_order_the_build_runs():
 
 
 @pytest.mark.proves("dev07-1-1", depth="component")
+def test_the_remedy_for_several_modules_reads_every_modules_dependencies(tmp_path):
+    """Following the printed command on a 13-module build left the classpath with no JUnit.
+
+    `dependency:build-classpath` writes `target/plumb-deps.txt` once per module, beside that module,
+    and the root of the build — which has no dependencies of its own — gets an empty file. The remedy
+    read only the root's, so it concatenated 28 output directories and nothing else, and the run's
+    next failure was a missing JUnit that sent the reader to their own build.
+
+    Run, not read: the second step of the remedy is executed against files shaped as Maven leaves
+    them, because a remedy whose text looks right and whose shell does not is this defect again.
+    """
+    import subprocess
+
+    from plumb.launch import _maven_fix
+
+    for module, deps in (("core", "/m/a.jar:/m/b.jar"), ("web", "/m/c.jar"), ("empty", "")):
+        (tmp_path / module / "target").mkdir(parents=True)
+        (tmp_path / module / "target" / "plumb-deps.txt").write_text(deps)
+    (tmp_path / "target").mkdir()
+    (tmp_path / "target" / "plumb-deps.txt").write_text("")      # the root: written, empty
+
+    remedy = _maven_fix([(Path("core/target/test-classes"), "core"),
+                         (Path("core/target/classes"), "core"),
+                         (Path("web/target/test-classes"), "web"),
+                         (Path("web/target/classes"), "web"),
+                         (Path("empty/target/test-classes"), "empty"),
+                         (Path("empty/target/classes"), "empty")])
+    steps = [line for line in remedy.split("\n\n")[0].splitlines()
+             if line.strip() and "mvn " not in line]
+    done = subprocess.run(["sh", "-c", "\n".join(steps)], cwd=tmp_path, capture_output=True,
+                          text=True)
+
+    assert done.returncode == 0, done.stderr
+    built = (tmp_path / "target" / "plumb-classpath.txt").read_text().split(":")
+    assert built[:6] == ["core/target/test-classes", "core/target/classes",
+                         "web/target/test-classes", "web/target/classes",
+                         "empty/target/test-classes", "empty/target/classes"], built
+    assert built[6:] == ["/m/a.jar", "/m/b.jar", "/m/c.jar"], (
+        "the dependencies of every module have to be on it, and nothing else: an empty entry on a "
+        f"classpath means the current directory — {built}")
+
+
+@pytest.mark.proves("dev07-1-1", depth="component")
 def test_a_module_answered_by_an_installed_jar_says_so(tmp_path):
     """"Add this directory" and "your classpath is serving you a stale jar of your own module" send
     a reader to two different places, and only one of them is where the problem is."""
