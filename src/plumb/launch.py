@@ -279,8 +279,16 @@ def _python(config: Config, pytest_args: list[str], *, mutation: bool,
         cwd=config.root, env={**os.environ, "PYTHONPATH": _subprocess_path(config, say)},
         text=True, bufsize=1, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     with child:
-        for line in child.stdout or ():
-            print(line.rstrip("\n"), file=sys.stderr, flush=True)
+        try:
+            for line in child.stdout or ():
+                print(line.rstrip("\n"), file=sys.stderr, flush=True)
+        except KeyboardInterrupt:
+            # `with child` only waits, so an interrupt that reached this process and not the adapter
+            # (a wrapper, a CI step that cancels) left the adapter mutating in the background and a
+            # mutant in the adopter's tree. Stop it first, then put the source back and say which
+            # file (`dev07-2-3-ur4`) — the Java path's behaviour, for the same promise.
+            _stop_and_restore(child, config.root, say)
+            raise
     if child.returncode != 0 or not manifest_path.is_file():
         raise LaunchFailed(
             f"the Python adapter failed under {interpreter} (exit {child.returncode})")
@@ -339,21 +347,23 @@ def _end_runs() -> None:
         runs.end(_OPEN.pop())
 
 
-def _name_the_exact_patterns(config: Config, say: Callable[[str], None]) -> None:
-    """Say which declared patterns match one class exactly, when a run instrumented nothing
+def _name_the_exact_patterns(config: Config, say: Callable[[str], None], *, adapter: str,
+                             noun: str) -> None:
+    """Say which declared patterns match one name exactly, when a run instrumented nothing
     (`dev07-1-4-ur8`).
 
-    A Java surface pattern matches a class by name unless it ends in `*`, and the one worked example
-    an adopter has is a class name, which reads as a prefix. `production = ["cryptmesh"]` wove nothing
-    across 475 files, and the run named a different cause — the production classes sitting under a
-    test root — and sent the reader through their build layout for a missing character. The runner
-    cannot be the one to say it, because the declared patterns are the launcher's: so this speaks
-    after the runner has, and only about the patterns that could be that cause.
+    A surface pattern matches by name unless it ends in `*`, on the JVM and on .NET alike, and the
+    one worked example an adopter has is a name, which reads as a prefix. `production = ["cryptmesh"]`
+    wove nothing across 475 files, and the run named a different cause — the production classes
+    sitting under a test root — and sent the reader through their build layout for a missing
+    character. The runner cannot be the one to say it, because the declared patterns are the
+    launcher's: so this speaks after the runner has, and only about the patterns that could be that
+    cause.
     """
     for pattern in config.production:
         if isinstance(pattern, str) and not pattern.endswith("*"):
-            say(f"java: `{pattern}` matches the one class named {pattern} exactly. To take a package "
-                f"and everything under it, end the pattern with `.*` (`{pattern}.*`); to take every "
+            say(f"{adapter}: `{pattern}` matches the one {noun} named {pattern} exactly. To take "
+                f"everything under it, end the pattern with `.*` (`{pattern}.*`); to take every "
                 f"name that starts with it, end it with `*` (`{pattern}*`)")
 
 
@@ -614,7 +624,7 @@ def _java(config: Config, *, mutation: bool, report: Callable[[str], None] | Non
             + "   (--tests names them)")
     observation_failed = NOTHING_INSTRUMENTED in log
     if observation_failed:
-        _name_the_exact_patterns(config, say)
+        _name_the_exact_patterns(config, say, adapter="java", noun="class")
 
     if mutation:
         # REFUSED WHERE THE SCOPE CANNOT BE COLLECTED, rather than run over a scope of nothing.
@@ -1497,6 +1507,7 @@ def _dotnet(config: Config, *, report: Callable[[str], None] | None,
         say(f"{NOTHING_INSTRUMENTED} — production or entry points are declared and the "
             "instrumenter met no production assembly, so no grounding was observed. Check that "
             "`production` names the production assemblies, by assembly name")
+        _name_the_exact_patterns(config, say, adapter="dotnet", noun="assembly")
     return Manifest.read(manifest_path), blind
 
 

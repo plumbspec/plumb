@@ -277,9 +277,9 @@ flowchart TD
   * dev07-1-4-ur7 - an entry point is matched against the names a trace records, so a declared
     entry point holds whichever runtime observed it
   * dev07-1-4-ur8 - a run that instrumented nothing names every declared production pattern that
-    matches one class exactly, because a pattern meant for a package and written as a name is a
-    surface of nothing, and the reader looking for it in their build layout has looked in the
-    wrong place
+    matches one name exactly — a class on the JVM, an assembly on .NET — because a pattern meant
+    for a package or a family of assemblies and written as a name is a surface of nothing, and the
+    reader looking for it in their build layout has looked in the wrong place
 
 #### System Requirements
   * dev07-1-4-sr1 - `grounded` is read from the window, kept as dev07-1-3-sr05 keeps it:

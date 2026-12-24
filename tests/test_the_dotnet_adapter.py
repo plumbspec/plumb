@@ -320,6 +320,36 @@ def test_the_build_output_is_never_written_to(board):
 
 
 @needs_dotnet
+@pytest.mark.proves("dev07-1-4", depth="component")
+def test_an_assembly_pattern_that_names_one_assembly_and_matched_none_says_what_a_name_matches(
+        tmp_path):
+    """The Java adapter's finding, on the same rule: a pattern with no `*` is a name, not a prefix.
+
+    `production = ["Acme"]` meant for every assembly that starts there is an assembly named `Acme`
+    and nothing else, so the instrumenter meets none, and the run went blind with one cause named —
+    "check that `production` names the production assemblies" — which is what the reader already
+    believes they did.
+    """
+    tests_dll = DOTNET / "sample" / "Tests" / "bin" / "Debug" / "net6.0" / "Tests.dll"
+    assert tests_dll.is_file(), "the sample is built by the `board` fixture's own build"
+    (tmp_path / "plumb.toml").write_text(
+        'adapter = "dotnet"\nproduction = ["Ap", "Zz*"]\n'
+        f'[dotnet]\ntests = "{tests_dll}"\n')
+    shutil.copy(DOTNET / "global.json", tmp_path / "global.json")
+
+    done = subprocess.run([sys.executable, "-m", "plumb.cli", "board", "--project", str(tmp_path)],
+                          capture_output=True, text=True, cwd=REPO, timeout=900,
+                          env={**_environment(), "XDG_CACHE_HOME": str(tmp_path / "cache")})
+
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert "nothing was instrumented" in done.stderr, "the premise: this run went blind"
+    assert "`Ap` matches the one assembly named Ap exactly" in done.stderr, (
+        "the run went blind and named one cause, leaving the pattern with no star unnamed:\n"
+        + done.stderr[-1500:])
+    assert "`Zz*` matches" not in done.stderr, "a pattern that ends in a star was blamed"
+
+
+@needs_dotnet
 @pytest.mark.proves("dev07-1-3", depth="unit")
 @pytest.mark.parametrize("framework", ["NUnitTests", "MSTestTests"])
 def test_every_framework_vstest_runs_reads_the_same(framework):

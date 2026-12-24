@@ -4,6 +4,15 @@ What each release gives you, and what to change to take it.
 
 ## Unreleased
 
+- **A Python mutation run you interrupt now stops and puts your source back.** Interrupting the launcher
+  alone, as a wrapper or a cancelling CI step does, left the adapter mutating in the background, a
+  mutant in your tree and the parked original behind it, with only a traceback to show for it. The
+  launcher now stops the adapter, restores the file and names it, as a Java run already did. A
+  terminal's Ctrl-C reaches the adapter too and was never affected.
+- **A .NET run that meets no production assembly now says when a pattern is a name.** Like a Java
+  class pattern, an assembly pattern with no `*` matches that one assembly exactly, so
+  `production = ["Acme"]` finds none, and the run named only "check that `production` names the
+  production assemblies". It now names each pattern with no `*` and what to write.
 - **The Maven command Plumb prints now works on a build of several modules.** `dependency:build-classpath`
   writes its file once per module, so the line that read only the root's left the classpath with no
   JUnit on it, and the next failure blamed your build for Plumb's instruction. With more than one
