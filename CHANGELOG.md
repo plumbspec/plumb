@@ -4,6 +4,17 @@ What each release gives you, and what to change to take it.
 
 ## Unreleased
 
+- **The mutation banner says what the run does to your working tree.** After the cost, Python and
+  Java both print: `mutation: your source is rewritten in place while this runs — don't commit,
+  check out or edit it until it finishes; Ctrl-C puts it back`. The window was always there, and
+  `git status` going red mid-run was how it got noticed.
+- **A board where every passing citation read `dispatched` says the build may be stale.** On a
+  pilot, a first board after a version bump and a mutation run, without a clean build, gave
+  `dispatched` on all 42 stories and proved none; after `mvn clean` the same tree proved 42. The
+  board now adds a run condition, `grounding.all-dispatched`, when every passing citation agrees
+  over at least five of them: do a clean build and run again, and if the same board returns the
+  hand-offs are real. It is advice: no verdict moves, because a project whose one front door hands
+  off to a pool reads the same way. It does not find the stale file; it tells you to look.
 - **Ctrl-C during a Java run puts your source back.** A mutation run rewrites your source in place,
   and stopping it left the mutant in your working tree: `git status` went red, and the next board
   ran against code you never wrote. An interrupted run now stops the JVM, puts the parked original

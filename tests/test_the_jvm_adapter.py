@@ -289,6 +289,19 @@ def mutated_board():
 
 
 @needs_jvm
+@pytest.mark.proves("dev07-2-2", depth="component")
+def test_the_java_price_is_followed_by_what_the_run_does_to_the_working_tree(mutated):
+    """The same warning the Python adapter gives, from the adapter that has the larger window.
+
+    A Java mutation run recompiles the file it rewrites, so it is the slower of the two and the one
+    a person is most likely to start and leave. `git status` going red was how an adopter noticed.
+    """
+    assert "rewritten in place" in mutated["out"], "the run changes the source and does not say so"
+    banner = next(line for line in mutated["out"].splitlines() if "rewritten in place" in line)
+    assert "commit" in banner and "check out" in banner and "Ctrl-C" in banner
+
+
+@needs_jvm
 @pytest.mark.proves("dev07-2-3", depth="component")
 def test_a_mutant_the_project_cannot_build_is_in_no_total(mutated):
     """A mutant the compiler refuses was scored as one no test noticed.

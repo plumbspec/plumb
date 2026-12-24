@@ -237,6 +237,29 @@ def test_the_cost_can_be_read_off_before_any_of_it_is_spent(tmp_path):
                               for t in one.targets), "the estimate counts what the run will run"
 
 
+@pytest.mark.proves("dev07-2-2", depth="component")
+def test_the_price_is_followed_by_what_the_run_does_to_the_working_tree(tmp_path):
+    """The cost line said how long, and nothing said what stands in the way meanwhile.
+
+    The source is rewritten in place for the whole run, so `git status` going red mid-run was how an
+    adopter found out, and a `git add -A` landed during one commits mutants. The person who can act
+    on that is the one reading the banner before the run starts.
+    """
+    from plumb.adapters.python import mutation
+
+    _, surface, pkg = sample(tmp_path, CHECKS)
+    one = plan("APP-1", ("test_mut.py::test_it",), {"test_mut.py::test_it": wired(pkg)}, surface)
+    said = []
+
+    mutation._announce({"APP-1": one}, tmp_path, said.append)
+
+    banner = " ".join(said)
+    assert "rewritten in place" in banner, "the run changes the source and does not say so"
+    assert "commit" in banner and "check out" in banner, (
+        "it has to name what not to do, or it is a description of the design and not a warning")
+    assert "Ctrl-C" in banner, "and that stopping is safe, which is what lets a reader stop"
+
+
 @pytest.mark.proves("dev07-2-2", depth="unit")
 def test_mutation_is_off_unless_the_project_asks_for_it(tmp_path):
     """Default-off is the story, so the default is what is checked — not merely that the switch

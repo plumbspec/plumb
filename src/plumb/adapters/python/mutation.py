@@ -240,6 +240,13 @@ def _announce(plans: dict[str, Plan], root: Path | str | None,
     report(f"mutation: {total} mutants over {len(runnable)} stories — at least "
            f"{_duration(total * floor)} ({floor:.2f}s process floor, measured here), plus however "
            "long the citing tests take")
+    report(WORKING_TREE_NOTICE)
+
+
+#: What the run does to the adopter's tree, said where they can still stop (`dev07-2-2`). The same
+#: sentence from every adapter, so what a person learns on one is true on the other.
+WORKING_TREE_NOTICE = ("mutation: your source is rewritten in place while this runs — don't commit, "
+                       "check out or edit it until it finishes; Ctrl-C puts it back")
 
 
 def _duration(seconds: float) -> str:
