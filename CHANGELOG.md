@@ -4,6 +4,16 @@ What each release gives you, and what to change to take it.
 
 ## Unreleased
 
+- **Ctrl-C during a Java run puts your source back.** A mutation run rewrites your source in place,
+  and stopping it left the mutant in your working tree: `git status` went red, and the next board
+  ran against code you never wrote. An interrupted run now stops the JVM, puts the parked original
+  back, and says which file: `mutation: put back src/main/java/…/Bars.java — a previous run was
+  interrupted mid-mutant`. This holds for the suite phase and the mutation phase. A run killed
+  outright, with `kill -9` or a lost machine, is still recovered by the next board, as before.
+- **The `grounding.inert` advice says what a structural subject is held to.** It sent you to
+  re-declare the subject as structural and stopped, so a test that runs the code came back as
+  `structural.executed`. It now adds: a structural citation must stay inert, reading the shape
+  (source text, an import graph) and never executing it.
 - **A mutant your project cannot build is no longer counted against you.** Java mutation counts
   only the mutants that compiled and ran. One the compiler refuses is left out of every story's
   total and out of its survivors, and the run says how many it left out:
