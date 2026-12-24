@@ -28,6 +28,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -317,6 +318,81 @@ def test_the_build_output_is_never_written_to(board):
     _written(board)
     assert board["before"] == board["after"], (
         "the board changed the project's tree — the run must happen in a copy of it")
+
+
+def _descendants(root_pid: int) -> dict[int, str]:
+    """Every process under `root_pid` right now, by pid, with its command line."""
+    table = {}
+    for line in subprocess.run(["ps", "-eo", "pid=,ppid=,args="], capture_output=True,
+                               text=True).stdout.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3:
+            table[int(parts[0])] = (int(parts[1]), parts[2])
+    found, pending = {}, [root_pid]
+    while pending:
+        parent = pending.pop()
+        for pid, (ppid, args) in table.items():
+            if ppid == parent and pid not in found:
+                found[pid] = args
+                pending.append(pid)
+    return found
+
+
+@needs_dotnet
+@pytest.mark.skipif(os.name == "nt", reason="reads the process table with `ps`")
+@pytest.mark.proves("dev07-1-3", depth="component")
+def test_an_interrupted_run_leaves_no_process_of_its_own_running(tmp_path):
+    """`dotnet test` starts the VSTest console, which starts the test host, and an interrupt killed
+    only the first: with a suite still running the other two were left to init, running tests
+    against a build the next board would be reading.
+
+    The suite is made long by freezing its test host (SIGSTOP), because a real long suite cannot be
+    waited on and a short one finishes by itself and proves nothing about being stopped. The
+    launcher alone is signalled: a terminal's Ctrl-C reaches the whole process group and hides this.
+    """
+    import signal
+    import threading
+
+    tests_dll = DOTNET / "sample" / "Tests" / "bin" / "Debug" / "net6.0" / "Tests.dll"
+    assert tests_dll.is_file(), "the sample is built by the `board` fixture's own build"
+    (tmp_path / "plumb.toml").write_text(
+        f'adapter = "dotnet"\nproduction = ["App"]\n[dotnet]\ntests = "{tests_dll}"\n')
+    shutil.copy(DOTNET / "global.json", tmp_path / "global.json")
+
+    run = subprocess.Popen(
+        [sys.executable, "-m", "plumb.cli", "board", "--project", str(tmp_path)],
+        cwd=REPO, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        start_new_session=True, env={**_environment(), "XDG_CACHE_HOME": str(tmp_path / "cache")})
+    threading.Thread(target=lambda: list(run.stderr), daemon=True).start()
+    started: dict[int, str] = {}
+    try:
+        deadline = time.time() + 90
+        while time.time() < deadline and run.poll() is None:
+            now = _descendants(run.pid)
+            host = [pid for pid, args in now.items() if "--runtimeconfig" in args]
+            if host and any(" test " in args for args in now.values()):
+                started = now
+                os.kill(host[0], signal.SIGSTOP)
+                break
+            time.sleep(0.01)
+        assert len(started) >= 2, "the premise: the suite was running under the launcher"
+
+        time.sleep(0.3)
+        os.kill(run.pid, signal.SIGINT)
+        run.wait(timeout=30)
+        time.sleep(2)
+        alive = {pid: args for pid, args in _descendants(1).items() if pid in started}
+
+        assert not alive, ("the run was interrupted and these were left running: "
+                           + "; ".join(f"{pid} {args[:70]}" for pid, args in alive.items()))
+    finally:
+        for pid in started:
+            try:
+                os.kill(pid, signal.SIGKILL)       # only what this run started
+            except OSError:
+                pass
+        if run.poll() is None:
+            run.kill()
 
 
 @needs_dotnet
