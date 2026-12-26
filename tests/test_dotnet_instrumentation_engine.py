@@ -38,15 +38,30 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 COLLECTOR = REPO / "adapters" / "dotnet" / "build" / "PlumbSpec.Adapter.dll"
 INSTRUMENTER = REPO / "adapters" / "dotnet" / "instrumenter"
-BUILT = REPO / "adapters" / "dotnet" / "build" / "instrumenter" / "linux-x64"
 SAMPLE = REPO / "adapters" / "dotnet" / "sample" / "Tests"
 
 #: The engine's own class id, as Microsoft's coverage names it in the profiler variables.
 ENGINE_CLASS = "{324F817A-7420-4E6D-B3C1-143FBED6D855}"
 
+def _where():
+    """This machine as the engine is shipped for it, or nothing where it is not (`dev07-1-3-sr15`)."""
+    from plumb import launch
+    from plumb.launch import LaunchFailed
+
+    try:
+        return launch._engine_platform()
+    except LaunchFailed:
+        return None
+
+
+WHERE = _where()
+#: Published per platform, into the folder the launcher reads it from.
+BUILT = REPO / "adapters" / "dotnet" / "build" / "instrumenter" / (WHERE.rid if WHERE else "unsupported")
+
 needs_engine_platform = pytest.mark.skipif(
-    shutil.which("dotnet") is None or platform.system() != "Linux" or platform.machine() != "x86_64",
-    reason="the prototype is measured on Linux x64, the platform this machine has")
+    shutil.which("dotnet") is None or WHERE is None,
+    reason="the engine is not shipped for this platform, or there is no dotnet on PATH — a skip, "
+           "and never a pass")
 
 
 def _environment() -> dict:
@@ -66,7 +81,8 @@ def _engine(project: Path) -> Path:
     root = Path(assets["project"]["restore"]["packagesPath"])
     version = next(name.split("/")[1] for name in assets["libraries"]
                    if name.lower().startswith("microsoft.codecoverage/"))
-    found = sorted((root / "microsoft.codecoverage" / version).rglob("ubuntu/x64/libInstrumentationEngine.so"))
+    found = sorted(p for p in (root / "microsoft.codecoverage" / version).rglob(Path(WHERE.engine).name)
+                   if p.as_posix().endswith(WHERE.engine))
     assert found, f"the project restored Microsoft.CodeCoverage {version} with no engine"
     return found[0]
 
@@ -75,7 +91,7 @@ def _engine(project: Path) -> Path:
 def instrumenter() -> Path:
     """The instrumenter, published native, with the config that names it beside it."""
     published = subprocess.run(
-        ["dotnet", "publish", str(INSTRUMENTER), "-r", "linux-x64", "-c", "Release", "-o", str(BUILT)],
+        ["dotnet", "publish", str(INSTRUMENTER), "-r", WHERE.rid, "-c", "Release", "-o", str(BUILT)],
         cwd=INSTRUMENTER, capture_output=True, text=True, timeout=900, env=_environment())
     assert published.returncode == 0, published.stdout[-3000:]
     built = subprocess.run(["dotnet", "build", str(SAMPLE)], cwd=SAMPLE, capture_output=True, text=True,
