@@ -343,14 +343,36 @@ def test_the_build_output_is_never_written_to(board):
         "the board changed the project's tree — the run must happen in a copy of it")
 
 
+def _process_table() -> dict[int, tuple[int, str]]:
+    """Every process right now, by pid, as `(parent pid, command line)`.
+
+    `ps` where there is one. Windows has none, and `wmic` is gone from current releases, so it is
+    asked of the same management data through PowerShell — slower to start, which is why the polling
+    below is slower there.
+    """
+    if os.name != "nt":
+        lines = subprocess.run(["ps", "-eo", "pid=,ppid=,args="], capture_output=True,
+                               encoding="utf-8", errors="replace").stdout.splitlines()
+        table = {}
+        for line in lines:
+            parts = line.split(None, 2)
+            if len(parts) == 3:
+                table[int(parts[0])] = (int(parts[1]), parts[2])
+        return table
+    listed = subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+         "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine "
+         "| ConvertTo-Json -Compress"],
+        capture_output=True, encoding="utf-8", errors="replace", timeout=60).stdout
+    rows = json.loads(listed) if listed.strip() else []
+    rows = [rows] if isinstance(rows, dict) else rows
+    return {int(row["ProcessId"]): (int(row["ParentProcessId"]), row["CommandLine"] or "")
+            for row in rows}
+
+
 def _descendants(root_pid: int) -> dict[int, str]:
     """Every process under `root_pid` right now, by pid, with its command line."""
-    table = {}
-    for line in subprocess.run(["ps", "-eo", "pid=,ppid=,args="], capture_output=True,
-                               encoding="utf-8", errors="replace").stdout.splitlines():
-        parts = line.split(None, 2)
-        if len(parts) == 3:
-            table[int(parts[0])] = (int(parts[1]), parts[2])
+    table = _process_table()
     found, pending = {}, [root_pid]
     while pending:
         parent = pending.pop()
@@ -361,15 +383,45 @@ def _descendants(root_pid: int) -> dict[int, str]:
     return found
 
 
+def _freeze(pid: int) -> None:
+    """Stop a process where it stands, so a run that would finish by itself does not."""
+    if os.name != "nt":
+        import signal
+        os.kill(pid, signal.SIGSTOP)
+        return
+    import ctypes
+    suspend_resume = 0x0800                       # PROCESS_SUSPEND_RESUME
+    handle = ctypes.windll.kernel32.OpenProcess(suspend_resume, False, pid)
+    assert handle, f"could not open process {pid} to suspend it"
+    try:
+        ctypes.windll.ntdll.NtSuspendProcess(handle)
+    finally:
+        ctypes.windll.kernel32.CloseHandle(handle)
+
+
+#: The launcher, started so that the interrupt reaches it as the keyboard's does. A Windows console
+#: delivers Ctrl-C to every process on it, which would hide the thing under test, so the launcher is
+#: given a group of its own and is signalled alone with Ctrl-Break — which Python does not turn
+#: into a `KeyboardInterrupt` unless it is told to, and this tells it to.
+_LAUNCHER = ("import signal, sys; signal.signal(signal.SIGBREAK, signal.default_int_handler); "
+             "from plumb.cli import main; sys.exit(main(sys.argv[1:]))")
+
+
+def _is_the_test_host(args: str) -> bool:
+    """The process VSTest starts to run the tests, which is the one frozen."""
+    if os.name == "nt":
+        return "testhost" in args.lower()
+    return "--runtimeconfig" in args
+
+
 @needs_dotnet
-@pytest.mark.skipif(os.name == "nt", reason="reads the process table with `ps`")
 @pytest.mark.proves("dev07-1-3", depth="component")
 def test_an_interrupted_run_leaves_no_process_of_its_own_running(tmp_path):
     """`dotnet test` starts the VSTest console, which starts the test host, and an interrupt killed
     only the first: with a suite still running the other two were left to init, running tests
     against a build the next board would be reading.
 
-    The suite is made long by freezing its test host (SIGSTOP), because a real long suite cannot be
+    The suite is made long by freezing its test host, because a real long suite cannot be
     waited on and a short one finishes by itself and proves nothing about being stopped. The
     launcher alone is signalled: a terminal's Ctrl-C reaches the whole process group and hides this.
     """
@@ -383,36 +435,44 @@ def test_an_interrupted_run_leaves_no_process_of_its_own_running(tmp_path):
         f"tests = '{tests_dll.as_posix()}'\n")
     shutil.copy(DOTNET / "global.json", tmp_path / "global.json")
 
+    windows = os.name == "nt"
+    command = ([sys.executable, "-c", _LAUNCHER, "board", "--project", str(tmp_path)] if windows
+               else [sys.executable, "-m", "plumb.cli", "board", "--project", str(tmp_path)])
+    own_group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if windows
+                 else {"start_new_session": True})
     run = subprocess.Popen(
-        [sys.executable, "-m", "plumb.cli", "board", "--project", str(tmp_path)],
-        cwd=REPO, encoding="utf-8", errors="replace", stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        start_new_session=True, env={**_environment(), "XDG_CACHE_HOME": str(tmp_path / "cache")})
+        command, cwd=REPO, encoding="utf-8", errors="replace", stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, **own_group,
+        env={**_environment(), "XDG_CACHE_HOME": str(tmp_path / "cache"),
+             "PYTHONPATH": os.pathsep.join([str(REPO / "src"), os.environ.get("PYTHONPATH", "")])})
     threading.Thread(target=lambda: list(run.stderr), daemon=True).start()
     started: dict[int, str] = {}
     try:
-        deadline = time.time() + 90
+        deadline = time.time() + 120
         while time.time() < deadline and run.poll() is None:
             now = _descendants(run.pid)
-            host = [pid for pid, args in now.items() if "--runtimeconfig" in args]
+            host = [pid for pid, args in now.items() if _is_the_test_host(args)]
             if host and any(" test " in args for args in now.values()):
                 started = now
-                os.kill(host[0], signal.SIGSTOP)
+                _freeze(host[0])
                 break
-            time.sleep(0.01)
+            # Asking the process table costs a PowerShell start on Windows, so it is asked less.
+            time.sleep(0.5 if windows else 0.01)
         assert len(started) >= 2, "the premise: the suite was running under the launcher"
 
         time.sleep(0.3)
-        os.kill(run.pid, signal.SIGINT)
-        run.wait(timeout=30)
+        os.kill(run.pid, signal.CTRL_BREAK_EVENT if windows else signal.SIGINT)
+        run.wait(timeout=60)
         time.sleep(2)
-        alive = {pid: args for pid, args in _descendants(1).items() if pid in started}
+        table = _process_table()
+        alive = {pid: table[pid][1] for pid in started if pid in table}
 
         assert not alive, ("the run was interrupted and these were left running: "
                            + "; ".join(f"{pid} {args[:70]}" for pid, args in alive.items()))
     finally:
         for pid in started:
             try:
-                os.kill(pid, signal.SIGKILL)       # only what this run started
+                os.kill(pid, signal.SIGTERM if windows else signal.SIGKILL)  # only what this run started
             except OSError:
                 pass
         if run.poll() is None:
