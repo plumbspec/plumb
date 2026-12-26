@@ -765,3 +765,22 @@ def test_the_sources_comment_says_which_language_reads_it(tmp_path, capsys):
     written = (tmp_path / "java" / "plumb.toml").read_text()
     assert "mutation" in written[:written.index("\nsources")].splitlines()[-1], \
         "Java mutation does read it, and is still told so"
+
+
+@pytest.mark.proves("dev00-1-3", depth="wiring")
+def test_the_init_command_ends_on_the_next_step_in_commands(tmp_path, capsys):
+    """`dev00-1-3-ur1`, driven the way an adopter drives it: `plumb init`, and read the last thing
+    it said. The next step is a list of commands to type, it is the final thing on the screen, and
+    it teaches no method (`-ur2`) — what to write and what to run, and nothing about why."""
+    from plumb import cli
+
+    (tmp_path / "src" / "myapp").mkdir(parents=True)
+    (tmp_path / "src" / "myapp" / "__init__.py").touch()
+
+    assert cli.main(["init", "--project", str(tmp_path)]) == 0
+    said = capsys.readouterr().out
+
+    assert said.rstrip().endswith(next_steps(detect(tmp_path)).rstrip()), \
+        "the next step is the last thing an adopter is told"
+    assert "plumb board" in said.rsplit("Next:", 1)[1], "and it names the command to run"
+    assert "pytest.mark.proves" in said.rsplit("Next:", 1)[1], "and what to write, in their language"

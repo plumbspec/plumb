@@ -581,3 +581,26 @@ def test_the_sent_mark_says_what_losing_it_costs_without_claiming_the_holder_ded
     for said in (mark, declared):
         assert said.keep, said
         assert "re-sends" in said.what and "recognises" not in said.what, said.what
+
+
+@pytest.mark.proves("dev03-3", depth="wiring")
+def test_opening_a_session_records_the_reading_outside_the_repository(monkeypatch, capsys, tmp_path):
+    """`dev03-3-ur1` and `-sr1`, through `plumb session start`. The reading records what the board
+    found with the version and the moment that found it, and lives where the repository it measures
+    cannot commit it — a reading beside the cursor would be uncommitted work at the moment the gate
+    looks for uncommitted work."""
+    from plumb import __version__, cli
+
+    root = _wired(tmp_path, monkeypatch)
+    where = session.reading_path(root)
+    assert not where.exists(), "nothing has been recorded yet"
+
+    assert cli.main(["session", "--project", str(root), "start"]) == 0
+    capsys.readouterr()
+
+    assert where.is_file() and root not in where.parents, "it lives outside the tree it measures"
+    taken = session.Reading.from_json(where.read_text())
+    assert taken.statuses == {"APP-1": PROVEN}, "what the board found"
+    assert taken.version == __version__ and taken.when, "with the version and the moment"
+    assert taken.series_seq == -1, "and no position in a series this project does not keep"
+    assert "proven" not in json.loads(where.read_text()), "never a verdict of its own"
