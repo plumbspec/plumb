@@ -1350,3 +1350,31 @@ def test_an_annotation_alone_is_enough_to_begin(monkeypatch, capsys, tmp_path):
     after = sorted(p.relative_to(root) for p in root.rglob("*")
                    if "__pycache__" not in p.parts and ".pytest_cache" not in p.parts)
     assert after == before, "or anything else"
+
+
+MISSPELT_DEPTH = '''
+import pytest
+
+@pytest.mark.proves("TYPO", depth="wirring")
+def test_through_the_entry_point():
+    from {pkg}.core import entry
+    assert entry(2) == 4
+
+@pytest.mark.proves("SPELT", depth="wiring")
+def test_also_through_the_entry_point():
+    from {pkg}.core import entry
+    assert entry(2) == 4
+'''
+
+
+@pytest.mark.proves("dev07-4-2", depth="wiring")
+def test_a_misspelt_depth_is_named_on_the_board_a_person_reads(monkeypatch, capsys, tmp_path):
+    """`dev07-4-2-sr1`, from a project's own `plumb board --json`: the typo is the only one of the two
+    stories that is told, and it is not listed among the rungs the story reached."""
+    stories = board_from(monkeypatch, capsys,
+                         project(tmp_path, MISSPELT_DEPTH, config=DECLARES_SURFACE))["stories"]
+
+    assert "depth.unsupported" in [c["code"] for c in stories["TYPO"]["conditions"]]
+    assert "wirring" not in stories["TYPO"]["achieved"]
+    assert "depth.unsupported" not in [c["code"] for c in stories["SPELT"]["conditions"]]
+    assert stories["SPELT"]["achieved"] == ["wiring"]

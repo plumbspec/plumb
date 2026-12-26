@@ -306,10 +306,12 @@ The usual first cause looks like this:
       UNPROVEN                     ORD-2
 
       1 story  [depth.unsupported]  ORD-2
-           what · a citation claims it reached the wired system, and its execution never did
-           next · drive the story through a declared entry point, which is what a wired claim needs
-                  to hold — or lower the claimed depth, which ends this complaint and moves the
-                  verdict no further on its own
+           what · a citation claims a depth its evidence does not support — a wired rung its
+                  execution never reached, or a word that is not a rung of the ladder
+           next · if the depth is not one of unit, component, wiring, standards-integration, smoke,
+                  smoke/e2e or e2e, spell it as one; otherwise drive the story through a declared
+                  entry point, which is what a wired claim needs to hold — or lower the claimed
+                  depth, which ends this complaint and moves the verdict no further on its own
         example · at depth="unit" the claim is one the execution supports; the status stays
                   whatever the grounding already earned, and the board says why separately
 

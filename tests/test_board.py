@@ -959,3 +959,36 @@ def test_a_subject_read_per_aspect_is_counted_apart_from_stories():
     }))
     assert board.summary() == {"unproven": 1, "read per aspect": 1}, board.summary()
     assert statuses(board) == {"S-1": "unproven"}
+
+
+@pytest.mark.proves("dev07-4-2", depth="component")
+@pytest.mark.parametrize("claimed", ["wirring", "banana", "Wiring", "unit "])
+def test_a_depth_the_ladder_does_not_have_is_named_and_never_listed_as_reached(claimed):
+    """`dev07-4-2-sr1`: the vocabulary is the core's own, and a claimed depth outside it raises
+    `depth.unsupported` — never a guess. Depth is the one input a person types, so a typo in it used
+    to be carried as if it were a rung: `wirring` read PROVEN [wirring] with nothing said, on a test
+    that may have claimed the strongest thing the ladder has."""
+    from plumb.core.gate import DEPTH_UNSUPPORTED, GROUNDED, PROVEN, derive
+    from plumb.core.manifest import Citation, Story
+
+    story = Story(citations=(Citation(test="t::a", depth=claimed, result=PASSED,
+                                      grounding=GROUNDED),))
+    verdict = derive("s", story)
+
+    assert DEPTH_UNSUPPORTED in verdict.conditions, "named"
+    assert claimed not in verdict.achieved, "and not counted as a rung the story reached"
+    assert verdict.status == PROVEN, "the status is the grounding's to decide, as for a refuted rung"
+
+
+@pytest.mark.proves("dev07-4-2", depth="component")
+@pytest.mark.parametrize("claimed", ["unit", "component", "wiring", "standards-integration",
+                                     "smoke", "smoke/e2e", "e2e", ""])
+def test_every_rung_of_the_ladder_and_no_depth_at_all_raise_nothing(claimed):
+    """The seven rungs are the vocabulary, and a citation declaring no depth claims none — neither
+    is a spelling mistake, so neither is told it is one."""
+    from plumb.core.gate import DEPTH_UNSUPPORTED, GROUNDED, derive
+    from plumb.core.manifest import Citation, Story
+
+    story = Story(citations=(Citation(test="t::a", depth=claimed, result=PASSED,
+                                      grounding=GROUNDED),))
+    assert DEPTH_UNSUPPORTED not in derive("s", story).conditions

@@ -217,7 +217,7 @@ is finite, and this is it:
 | `grounding.not-checked` | grounding could not run — no production entry points are declared |
 | `grounding.dispatched` | the work went to a thread the adapter could not follow, so wiring is unknown |
 | `grounding.reached-outside` | the story grounded, and the same test also ran code no entry point reaches |
-| `depth.unsupported` | a citation claims it reached the wired system and its execution never did |
+| `depth.unsupported` | a citation claims a depth its evidence does not support: a wired rung its execution never reached, or a word that is not a rung of the ladder |
 | `aspects.per-aspect` | it has more than one aspect, so it has no single status — read the aspects |
 | `evidence.none` | nothing cites it — an absence of evidence, and the correct reading of a fresh spec |
 | `evidence.failed` | a citation **ran** and did not pass — a *result* rather than a gap. Raised beside any other condition and on any status, so a failing test is never hidden behind another reason — not even when another citation proved the story |

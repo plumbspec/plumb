@@ -56,13 +56,13 @@ Two things worth knowing before you read the table:
 - **Only the wired rungs get checked.** Exactly five values claim the test drove the real system:
   `wiring`, `standards-integration`, `smoke`, `smoke/e2e` and `e2e`. Grounding is the check on that
   claim, and a citation claiming one of them whose execution was `ungrounded` or `inert` raises
-  `depth.unsupported`. `unit`, `component` and any other value claim isolation, which no trace can
-  refute, so they are taken at your word. This is why lowering a depth quiets that complaint: you
+  `depth.unsupported`. `unit` and `component` claim isolation, which no trace can refute,
+  so they are taken at your word. This is why lowering a depth quiets that complaint: you
   have moved the claim to where nothing checks it.
-- **Spell the value exactly as the table spells it.** Nothing validates the string. A misspelled
-  `wiring` is accepted as written and silently stops being a wired rung: on a test that never
-  reached an entry point, `wiring` raises `depth.unsupported` and `wirring` does not — and because
-  it is not refuted, `wirring` is listed in the story's bracket exactly as you typed it.
+- **The seven values in the table are the whole ladder.** Nothing a project declares adds one. A
+  depth that is not one of them — `wirring`, `Wiring`, `banana` — raises `depth.unsupported` and is
+  left out of the story's bracket, instead of being carried as you typed it and read as a rung. A
+  citation that names no depth claims none, and is not told it is wrong.
 
 **What the bracket and the status each say.** The bracket after a story — `[unit · wiring]` — lists
 the depths claimed by citations that passed and that the run did not refute. The status is decided

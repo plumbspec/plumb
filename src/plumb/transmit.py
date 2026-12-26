@@ -238,6 +238,25 @@ def where(url: str, destination) -> str:
     return f"sending to {url}" + (f", named by {named}" if named else "")
 
 
+def _why(refused: "urllib.error.HTTPError") -> str:
+    """The destination's own reason, when it gave one (`dev07-6-2-2-1-sr3`).
+
+    A holder says which kind of refusal this is and what the sender should do about it, and a status
+    code alone drops both: `507` in a CI log is a number nobody can act on. It is a remote party's
+    text going into a local log, so it is one short printable line and nothing else — never a
+    traceback, a page or a terminal control sequence.
+    """
+    try:
+        body = json.loads(refused.read(4096).decode("utf-8", "replace"))
+        text = body.get("error") if isinstance(body, dict) else None
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(text, str):
+        return ""
+    text = "".join(ch for ch in text if ch.isprintable())[:200].strip()
+    return f" — {text}" if text else ""
+
+
 def _deliver_batch(url: str, batch: list, sending_as) -> tuple[str, str]:
     """One request. Same three verdicts as :func:`deliver`, and never raises for a network
     condition — see the module docstring."""
@@ -256,8 +275,8 @@ def _deliver_batch(url: str, batch: list, sending_as) -> tuple[str, str]:
             # Positively identified as unusable, and no retry changes it. The mark still does not
             # move — a refused batch is not a sent one, and treating "stop trying" as "arrived" is
             # what `dev07-6-2-ur3` refuses.
-            return REFUSED, f"destination refused ({refused.code}) at seq {batch[0].seq}"
-        return RETRY, f"destination said {refused.code}"
+            return REFUSED, f"destination refused ({refused.code}) at seq {batch[0].seq}{_why(refused)}"
+        return RETRY, f"destination said {refused.code}{_why(refused)}"
     except (urllib.error.URLError, OSError, TimeoutError) as unreachable:
         return RETRY, f"destination unreachable: {unreachable} — {where(url, sending_as)}"
 
