@@ -36,14 +36,37 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 DOTNET = REPO / "adapters" / "dotnet"
 COLLECTOR = DOTNET / "build" / "PlumbSpec.Adapter.dll"
-INSTRUMENTER = DOTNET / "build" / "instrumenter" / "linux-x64" / "PlumbInstrumenter.so"
 SAMPLE_OUTPUT = DOTNET / "sample" / "Tests" / "bin" / "Debug" / "net6.0"
 
+
+def _here():
+    """This machine as the engine is shipped for it, or nothing where it is not (`dev07-1-3-sr15`).
+
+    The instrumenter is native and published once per platform, so which one these tests look for
+    is the running platform's and is asked of the launcher that picks it at run time — a second
+    spelling here is how a Windows host came to look for a Linux library and skip every test.
+    """
+    from plumb import launch
+    from plumb.launch import LaunchFailed
+
+    try:
+        return launch._engine_platform().rid, launch._instrumenter_files(launch._engine_platform().rid)[0]
+    except LaunchFailed:
+        return None, None
+
+
+RID, LIBRARY = _here()
+INSTRUMENTER = DOTNET / "build" / "instrumenter" / (RID or "unsupported") / (LIBRARY or "none")
+
+#: A skip is not a pass, and says what is missing and how to supply it for *this* platform. It is
+#: never silent about a platform the engine is not shipped for, and never reads as having run.
 needs_dotnet = pytest.mark.skipif(
-    shutil.which("dotnet") is None or not COLLECTOR.is_file() or not INSTRUMENTER.is_file(),
-    reason="no dotnet on PATH, or the .NET adapter is not built: `dotnet build adapters/dotnet/adapter` "
-           "and `dotnet publish adapters/dotnet/instrumenter -r linux-x64 -c Release -o "
-           "adapters/dotnet/build/instrumenter/linux-x64`")
+    shutil.which("dotnet") is None or RID is None or not COLLECTOR.is_file()
+    or not INSTRUMENTER.is_file(),
+    reason="no dotnet on PATH, or the .NET adapter is not built for "
+           f"{RID or 'this platform (the engine is not shipped for it)'}: "
+           "`dotnet build adapters/dotnet/adapter` and `dotnet publish adapters/dotnet/instrumenter "
+           f"-r {RID or '<rid>'} -c Release -o adapters/dotnet/build/instrumenter/{RID or '<rid>'}`")
 
 
 def _environment() -> dict:
@@ -715,3 +738,29 @@ def test_the_citation_the_collector_reads_is_the_one_the_vocabulary_declares():
     assert read, "the collector names no citation type, which cannot be true"
     assert read <= vocabulary, (
         f"the collector reads {sorted(read - vocabulary)}, which the vocabulary does not declare")
+
+
+@pytest.mark.proves("dev07-1-3", depth="unit")
+@pytest.mark.parametrize("rid, library", [("linux-x64", "PlumbInstrumenter.so"),
+                                          ("win-x64", "PlumbInstrumenter.dll"),
+                                          ("osx-x64", "PlumbInstrumenter.dylib")])
+def test_the_suite_looks_for_the_instrumenter_of_the_platform_it_is_on(monkeypatch, rid, library):
+    """A Windows host once looked for a Linux library and skipped every test in this file — a skip
+    is not a pass, and nothing said the suite had not run. The platform is the launcher's answer,
+    so what these tests look for is what a board there would load."""
+    from plumb import launch
+
+    monkeypatch.setattr(launch, "_engine_platform", lambda: launch._Platform(rid, "engine", "64"))
+    assert _here() == (rid, library)
+
+
+@pytest.mark.proves("dev07-1-3", depth="unit")
+def test_a_platform_the_engine_is_not_shipped_for_is_skipped_by_name_and_never_run(monkeypatch):
+    from plumb import launch
+    from plumb.launch import LaunchFailed
+
+    def refused():
+        raise LaunchFailed("not shipped for this platform")
+
+    monkeypatch.setattr(launch, "_engine_platform", refused)
+    assert _here() == (None, None), "no library is guessed, so the mark skips and says why"
