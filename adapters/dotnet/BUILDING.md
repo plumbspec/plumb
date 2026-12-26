@@ -25,11 +25,12 @@ Every builder uses the same SDK. `global.json` pins it exactly and refuses to ro
 | goldspec | a checkout beside plumb's (`spec/` imports it) | a checkout beside plumb's |
 | NuGet | access to restore the sample's packages, including `Microsoft.CodeCoverage` | access to restore the same packages |
 | libxml2 for the engine | built in docker on manylinux2014 — see below | not needed |
-| Anything else | docker, for the libxml2 step | *to be filled from the first Windows build* |
+| Native linker for the instrumenter | `gcc` — the project asks for it, not clang | the MSVC linker and a Windows SDK: Visual Studio Build Tools with the "Desktop development with C++" workload (NativeAOT's prerequisites, https://aka.ms/nativeaot-prerequisites). Without them `dotnet publish` stops with "Platform linker not found" |
+| Anything else | docker, for the libxml2 step | *to be filled from the next Windows build* |
 
-The Windows column is what is known from the Linux build and from what the engine ships for. It has
-not been run on Windows. Whoever first builds there should correct this table with what they find,
-and add what the table does not name.
+The Windows column was first run on Windows 11 with SDK 10.0.402, which built the managed half and
+stopped at the instrumenter's publish for want of the linker row above. Whoever builds there next
+should correct this table with what they find, and add what it does not name.
 
 ## Build
 
@@ -47,9 +48,8 @@ with `<rid>` as `linux-x64` or `win-x64`. On Linux, also:
 That step supplies a library Microsoft's engine links and some Linux machines lack
 (`dev07-1-3-sr17`). Windows has no equivalent.
 
-The sample's own build is the adopter's step, and the suite does it where it needs it:
-
-    dotnet build adapters/dotnet/sample/Tests
+The sample's own build is the adopter's step, and the suite does it where it needs it, so there is
+nothing to run first. To build it by hand: `dotnet build adapters/dotnet/sample/Tests`.
 
 ## Run the adapter's own suite
 

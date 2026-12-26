@@ -498,9 +498,21 @@ def _parity(root: Path):
     return said
 
 
-needs_built_sample = pytest.mark.skipif(
-    not (SAMPLE_OUTPUT / "Tests.deps.json").is_file(),
-    reason="the sample is not built (`dotnet build adapters/dotnet/sample/Tests`)")
+@pytest.fixture(scope="module")
+def the_sample_is_built():
+    """The sample, built here if it is not already — as the `board` fixture builds it, and for the
+    same reason: building is the adopter's step and the suite plays the adopter. This was a skip
+    decided at collection, which on a tree nobody had built always fired, and a suite that skips
+    what it could have built has shown nothing about the machine it ran on."""
+    if shutil.which("dotnet") is None:
+        pytest.skip("no dotnet on PATH")
+    if not (SAMPLE_OUTPUT / "Tests.deps.json").is_file():
+        built = subprocess.run(["dotnet", "build", str(DOTNET / "sample" / "Tests")], cwd=DOTNET,
+                               capture_output=True, text=True, timeout=600, env=_environment())
+        assert built.returncode == 0, built.stdout[-3000:]
+
+
+needs_built_sample = pytest.mark.usefixtures("the_sample_is_built")
 
 
 @needs_built_sample
