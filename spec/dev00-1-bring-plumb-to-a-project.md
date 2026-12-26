@@ -1,6 +1,6 @@
 # dev00-1 · bring plumb to a project
 
-**Last updated** 2026-12-26 v18
+**Last updated** 2026-12-26 v19
 
 What a team does to get plumb, point it at their project, and keep the install accounted for —
 without ever reading plumb's repository. Exits to [A developer's workflow](developer-day.md),
@@ -133,6 +133,9 @@ flowchart TD
 #### System Requirements
   * dev00-1-2-sr1 - every adapter is handed values already resolved and reads no configuration format
     of its own
+  * dev00-1-2-sr2 - a declaration that cannot be read names the line the reader stopped at, and where
+    that line holds a backslash inside a double-quoted string — a Windows path, which TOML reads as
+    an escape — says to write the path with forward slashes or in single quotes
 
 #### Non-Functional Requirements
 

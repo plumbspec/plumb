@@ -195,3 +195,27 @@ def test_a_tests_key_that_is_not_a_path_is_refused_by_name(tmp_path):
     with pytest.raises(InvalidConfig) as missing:
         _test_roots(config, {"tests": ["alpha", "gamma"]})
     assert "does not exist" in str(missing.value), "and an unbuilt module is said, not guessed at"
+
+
+@pytest.mark.proves("dev00-1-2", depth="unit")
+def test_a_windows_path_in_a_double_quoted_string_is_told_how_to_be_written():
+    """`dev00-1-2-sr2`. TOML reads a backslash in a double-quoted string as an escape, so a path
+    copied from Windows is refused with a message about escapes that does not say what to do. The
+    reader stopped on a line, and that line is named with the two ways to write the path."""
+    with pytest.raises(InvalidConfig) as refused:
+        Config.parse('adapter = "dotnet"\n[dotnet]\ntests = "C:\\Users\\edg\\Tests.dll"\n')
+
+    said = str(refused.value)
+    assert "not valid TOML" in said
+    assert "line 3" in said, said
+    assert "forward slashes" in said and "single quotes" in said, said
+
+
+@pytest.mark.proves("dev00-1-2", depth="unit")
+def test_a_refusal_that_is_not_about_a_backslash_does_not_say_to_change_a_path():
+    """The advice is for the cause it fits: a declaration broken some other way, and a string whose
+    backslashes are valid escapes, must not be told to rewrite a path they do not hold."""
+    for text in ('adapter = [unclosed\n', 'note = "a\\tb"\nadapter = [unclosed\n'):
+        with pytest.raises(InvalidConfig) as refused:
+            Config.parse(text)
+        assert "forward slashes" not in str(refused.value), (text, str(refused.value))

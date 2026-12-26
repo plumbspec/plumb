@@ -17,6 +17,8 @@ spelling would mean every adapter translating out of a form none of them use.
 
 from __future__ import annotations
 
+import re
+
 try:
     import tomllib
 except ModuleNotFoundError:
@@ -30,6 +32,29 @@ PYTHON, JAVA, DOTNET = "python", "java", "dotnet"
 ADAPTERS = (PYTHON, JAVA, DOTNET)
 
 CONFIG_NAME = "plumb.toml"
+
+
+#: A backslash TOML reads in a double-quoted string, which is how it spells an escape (`dev00-1-2-sr2`).
+_ESCAPE = re.compile(r'\\(["\\btnfre]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})')
+_BASIC_STRING = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+
+
+def _backslash_advice(text: str) -> str:
+    """What to do about a path written the way Windows spells it, or nothing where that is not it.
+
+    A path copied from Windows has backslashes, and TOML reads a double-quoted string's backslash as
+    the start of an escape — so the file is refused with a message about escapes that does not say
+    what to write instead (`dev00-1-2-sr2`). Told only when a double-quoted string holds a backslash
+    that is not a valid escape, because that is the one cause this advice fits: a declaration broken
+    any other way must not be told to rewrite a path it does not hold.
+    """
+    for number, line in enumerate(text.splitlines(), 1):
+        for string in _BASIC_STRING.findall(line):
+            if "\\" in _ESCAPE.sub("", string):
+                return (f"\n  line {number} has a backslash inside a double-quoted string, which TOML "
+                        f"reads as an escape. Write a path with forward slashes (C:/Users/me/x) or "
+                        f"in single quotes ('C:\\Users\\me\\x').")
+    return ""
 
 
 class InvalidConfig(ValueError):
@@ -140,7 +165,8 @@ class Config:
         try:
             table = tomllib.loads(text)
         except tomllib.TOMLDecodeError as bad:
-            raise InvalidConfig(f"{CONFIG_NAME} is not valid TOML — {bad}") from bad
+            raise InvalidConfig(
+                f"{CONFIG_NAME} is not valid TOML — {bad}{_backslash_advice(text)}") from bad
 
         # A top-level `adapter` beside `[[adapters]]` blocks is refused rather than resolved, and
         # the reason is that resolving it silently is what this used to do: the blocks were taken as

@@ -13,7 +13,10 @@ writes a first one; this page is every key it can hold.
 
 **Where it is read from.** The directory you run in, or the one `--project DIR` names. Plumb does not
 search parent directories. Every relative path in the file is relative to the file's own directory,
-not to where you ran the command. With no `plumb.toml` at all, a run still happens with every
+not to where you ran the command. Write a path with forward slashes, on Windows too
+(`"tests/Acme.Tests/bin/Debug/net8.0/Acme.Tests.dll"`), or in single quotes
+(`'C:\Acme\Tests.dll'`): TOML reads a backslash inside double quotes as an escape, so a path pasted from
+Windows there is refused, naming the line. With no `plumb.toml` at all, a run still happens with every
 default below. A `[tool.plumb]` table in `pyproject.toml` is not read; the run names it, tells you to
 move it here, and carries on.
 
