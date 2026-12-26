@@ -14,6 +14,7 @@ recurse without bound.
 """
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -320,6 +321,29 @@ FOREIGN_MANIFEST = """{
        "result": "passed", "grounding": "ungrounded", "ref": null}]}
   }
 }"""
+
+
+@pytest.mark.proves("dev07-5-3", depth="wiring")
+def test_a_stream_that_cannot_hold_the_board_still_receives_it(monkeypatch, tmp_path):
+    """`dev07-5-3-ur9` and `-sr3`. A redirected stdout on Windows is encoded in the legacy code page,
+    which has no box-drawing characters, so the board's own heading ended the run in a traceback and
+    a person who piped `plumb board` to a file got nothing. Both streams are made narrow here, as
+    that platform makes them, and the board is read back as UTF-8."""
+    import io
+
+    path = tmp_path / "junit.json"
+    path.write_text(FOREIGN_MANIFEST)
+    out, err = io.BytesIO(), io.BytesIO()
+    narrow_out = io.TextIOWrapper(out, encoding="cp1252", write_through=True)
+    narrow_err = io.TextIOWrapper(err, encoding="cp1252", write_through=True)
+    monkeypatch.setattr(sys, "stdout", narrow_out)
+    monkeypatch.setattr(sys, "stderr", narrow_err)
+
+    assert cli.main(["board", "--manifest", str(path)]) == 0
+
+    narrow_out.flush()
+    said = out.getvalue().decode("utf-8")
+    assert "══════ BOARD ══════" in said and "CM-101" in said, said[:300]
 
 
 @pytest.mark.proves("dev07-3-3", depth="smoke")

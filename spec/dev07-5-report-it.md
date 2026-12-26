@@ -1,6 +1,6 @@
 # dev07-5 · report it
 
-**Last updated** 2026-12-11 v6
+**Last updated** 2026-12-26 v7
 
 A sub-flow of [dev07 · run plumb](dev07-run-plumb.md). Entered from the verdicts and the
 citations behind them. Exits with the board, for any tool to consume and a person to read.
@@ -188,12 +188,17 @@ flowchart TD
   * dev07-5-3-ur8 - a run that cannot start because another holds the project says so, names the
     one that does, and exits as any run that derived no board; it is a run that did not happen and
     never a finding on another
+  * dev07-5-3-ur9 - the board reaches a pipe or a file as it reaches a screen, on every platform the
+    tool runs on — a stream's own encoding is never the reason a run ends in a traceback
 
 #### System Requirements
   * dev07-5-3-sr1 - the page a person reads is what a run gives by default; the machine-readable
     format is given when it is asked for
   * dev07-5-3-sr2 - a translation into a platform's own envelope is given only when asked for,
     sits outside the core, and never changes the format it translates
+  * dev07-5-3-sr3 - output is written as UTF-8 where the stream's own encoding is not, and a
+    character the stream still cannot carry is replaced and never raised, so a redirected stream on
+    a platform whose default is a legacy code page receives the board
 
 #### Non-Functional Requirements
   * dev07-5-3-nfr1 - no shape the board can take is lost from the page a person reads — a person
