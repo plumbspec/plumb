@@ -1249,3 +1249,65 @@ def test_each_citation_says_which_case_it_ran_and_the_status_ignores_it(monkeypa
                    "test_no_case": None}, ran
     plain = board_from(monkeypatch, capsys, project(tmp_path / "plain", CITES_PASSING))
     assert story["status"] == plain["stories"]["APP-1"]["status"]
+
+
+_DESTINATION_VARIABLES = ("PLUMB_ENDPOINT", "PLUMB_CREDENTIAL", "PLUMB_SERIES_ENDPOINT",
+                          "PLUMB_SERIES_CREDENTIAL", "PLUMB_SUPPORT_ENDPOINT",
+                          "PLUMB_SUPPORT_CREDENTIAL")
+
+
+def _nothing_may_leave(monkeypatch, tmp_path) -> list:
+    """No destination named anywhere, and anything that would leave the machine recorded.
+
+    A request or a connection is recorded and refused, so a run that tried is told so by the list
+    this returns and not by a network that happens to be unreachable on the machine running it.
+    """
+    import socket
+    import urllib.request
+
+    for name in _DESTINATION_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PLUMB_ENROLMENT", str(tmp_path / "no-enrolment.json"))
+    tried: list = []
+
+    def refuse(*args, **kwargs):
+        tried.append(args)
+        raise OSError("something tried to leave the machine")
+
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    return tried
+
+
+@pytest.mark.proves("dev07-6-2-1-2", depth="wiring")
+@pytest.mark.parametrize("named", [
+    {}, {"PLUMB_SUPPORT_ENDPOINT": "https://support.example.invalid",
+         "PLUMB_SUPPORT_CREDENTIAL": "support-tok"}],
+    ids=["no destination at all", "a destination for another capability only"])
+def test_a_run_with_no_destination_for_the_series_sends_nothing_and_says_so(
+        monkeypatch, capsys, tmp_path, named):
+    """`dev07-6-2-1-2-ur1`, `-ur2`, `-sr1`, `-sr2`, `-nfr2`, through `board --push`.
+
+    What is asserted is the guarantee and not the resolver: a real board run is asked to push, and
+    nothing leaves, the run says what it did not send, it is not an error, and what it did not send
+    is still owed rather than lost — so a destination named later receives it.
+    """
+    from plumb.core.series import unsent
+
+    tried = _nothing_may_leave(monkeypatch, tmp_path)
+    for name, value in named.items():
+        monkeypatch.setenv(name, value)
+    root = project(tmp_path, CITES_PASSING, config='subject = "app"\n')
+    store = Path(root) / "series.jsonl"
+    monkeypatch.syspath_prepend(root + "/src")
+    monkeypatch.chdir(root)
+
+    assert cli.main(["board", "--series", str(store), "--push", root]) == 0
+    said = capsys.readouterr().err
+
+    assert tried == [], "something addressed a host nobody named"
+    assert "stays on this machine" in said and "series: not pushed" in said, said
+    assert "not a fault" in said
+    _, owed = unsent(store)
+    assert owed, "what was not sent is still owed, and not marked as if it had been"
