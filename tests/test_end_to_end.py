@@ -1378,3 +1378,39 @@ def test_a_misspelt_depth_is_named_on_the_board_a_person_reads(monkeypatch, caps
     assert "wirring" not in stories["TYPO"]["achieved"]
     assert "depth.unsupported" not in [c["code"] for c in stories["SPELT"]["conditions"]]
     assert stories["SPELT"]["achieved"] == ["wiring"]
+
+
+SLOW_SUITE = '''
+import time
+import pytest
+
+@pytest.mark.proves("APP-1", depth="unit")
+@pytest.mark.parametrize("n", range(6))
+def test_takes_a_moment(n):
+    time.sleep(0.4)
+    from {pkg}.core import double
+    assert double(n) == n * 2
+'''
+
+
+@pytest.mark.proves("dev07-1-5", depth="wiring")
+def test_a_python_run_says_where_it_has_got_to(monkeypatch, capsys, tmp_path):
+    """`dev07-1-5-ur1` and `-ur2` for the Python adapter, as the Java one already does them: while the
+    suite runs, the board's own log says *done out of discovered*, and it is read from a file the run
+    keeps current — not from following the suite's own output, which a project's logging owns."""
+    import re
+
+    from plumb import launch
+
+    monkeypatch.setattr(launch, "HEARTBEAT_SECONDS", 0.5)
+    root = project(tmp_path, SLOW_SUITE, config=DECLARES_SURFACE)
+    monkeypatch.syspath_prepend(root + "/src")
+    monkeypatch.chdir(root)
+
+    assert cli.main(["board", "--json", root]) == 0
+    said = capsys.readouterr().err
+
+    positions = re.findall(r"python: suite running, \d+s — (\d+)/(\d+) tests \(\d+%\)", said)
+    assert positions, f"the run never said where it had got to:\n{said[-1500:]}"
+    assert {discovered for _, discovered in positions} == {"6"}, "out of what it discovered"
+    assert any(0 < int(done) < 6 for done, _ in positions), "and while it was still running"

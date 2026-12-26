@@ -764,3 +764,40 @@ def test_a_platform_the_engine_is_not_shipped_for_is_skipped_by_name_and_never_r
 
     monkeypatch.setattr(launch, "_engine_platform", refused)
     assert _here() == (None, None), "no library is guessed, so the mark skips and says why"
+
+
+@needs_dotnet
+@pytest.mark.proves("dev07-1-5", depth="component")
+def test_a_dotnet_run_keeps_its_position_current(board):
+    """`dev07-1-5-ur2` for this adapter, as the Java and Python ones keep it: a file beside the
+    manifest, rewritten on every test, `done discovered when` — so the position can be read at any
+    moment without following the run's own output."""
+    progress = board["manifest"].parent / "progress.txt"
+    assert progress.is_file(), "the run reported no position at all"
+    finished, discovered, when = progress.read_text().split()
+    assert int(discovered) > 0, "the denominator is what makes a count an estimate"
+    assert int(finished) == int(discovered), (
+        f"the suite ended at {finished} of {discovered}, which reads as a stalled run")
+    assert int(when) > 0, "and when it was last true, so a stalled file is visible as stalled"
+
+
+@needs_dotnet
+@pytest.mark.proves("dev07-1-5", depth="wiring")
+def test_a_dotnet_run_is_watched_while_it_runs(monkeypatch, capsys):
+    """`dev07-1-5-ur1`: through `plumb board`, in this process so the heartbeat can be made quick,
+    the board's own log speaks while the suite runs and says whose run it is. The reference suite
+    ends within a second or two, so what this can see is the heartbeat; the position it reads is
+    held by the file test above and the formatting by `test_progress`."""
+    import re
+
+    from plumb import cli, launch
+
+    for name, value in _environment().items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(launch, "HEARTBEAT_SECONDS", 0.3)
+
+    cli.main(["board", "--json", "--project", str(DOTNET)])
+    said = capsys.readouterr().err
+
+    assert re.search(r"dotnet: suite running, \d+s", said), \
+        f"the run was silent while it ran:\n{said[-1200:]}"

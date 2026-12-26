@@ -18,6 +18,7 @@ production code (``dev07-1-4``).
 from __future__ import annotations
 
 import sys
+import time
 from dataclasses import dataclass, field, replace
 
 from datetime import datetime, timezone
@@ -142,6 +143,15 @@ class PlumbAdapter:
     #: died before it could look says nothing rather than claiming it looked and found none. That
     #: gap is the whole reason the field exists, and defaulting it to 0 would reintroduce it.
     observed: int | None = None
+    #: Where to keep the run's position current, as `done discovered millis` (`dev07-1-5`). The same
+    #: file and the same three numbers the JVM runner writes beside its manifest, so the launcher's
+    #: heartbeat reads every adapter the one way. `None` for a caller driving this directly.
+    progress_to: "Path | None" = None
+    #: How many of the tests this run will run have finished, counted at teardown — the one report
+    #: every test emits whether it passed, failed or was skipped at setup.
+    finished: int = 0
+    #: How many tests will run, once collection and `-k`/`-m` deselection have both happened.
+    to_run: int = 0
 
     # ---- pytest hooks -------------------------------------------------------------------
 
@@ -245,7 +255,26 @@ class PlumbAdapter:
                 if mark.name not in (self.marker, INFORMS)
                 and mark.args and isinstance(mark.args[0], str))
 
+    def pytest_collection_finish(self, session) -> None:
+        # After deselection, unlike `observed`: the denominator of a position is what will run.
+        self.to_run = len(session.items)
+        self._say_position()
+
+    def _say_position(self) -> None:
+        """Rewrite the position rather than append to it, so the file is the current state and never
+        a log to scan — and never let failing to say it fail the run: it is a courtesy."""
+        if self.progress_to is None:
+            return
+        try:
+            Path(self.progress_to).write_text(
+                f"{self.finished} {self.to_run} {int(time.time() * 1000)}")
+        except OSError:
+            pass
+
     def pytest_runtest_logreport(self, report) -> None:
+        if report.when == "teardown":
+            self.finished += 1
+            self._say_position()
         if report.nodeid not in self.claims:
             return
         self.outcomes[report.nodeid] = _worse(
@@ -369,7 +398,8 @@ def collect(args: list[str] | None = None,
             mutation: OptIn | None = None,
             report=None,
             marker: str = MARKER,
-            edges_to=None) -> Manifest:
+            edges_to=None,
+            progress_to=None) -> Manifest:
     """Run pytest under the adapter and return the manifest it produced.
 
     Both declarations arrive already resolved, because the launcher read them (``plumb.config``).
@@ -385,7 +415,8 @@ def collect(args: list[str] | None = None,
     recovered = restore()
     if recovered and report:
         report(RECOVERED.format(path=recovered))
-    adapter = PlumbAdapter(surface=surface or ProductionSurface.of(), marker=marker)
+    adapter = PlumbAdapter(surface=surface or ProductionSurface.of(), marker=marker,
+                           progress_to=progress_to)
     status = pytest.main(list(args or []), plugins=[adapter])
     if status in ABORTED:
         # The runner never finished looking, so its count is of what it had reached rather than

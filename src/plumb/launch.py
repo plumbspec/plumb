@@ -266,6 +266,11 @@ def _python(config: Config, pytest_args: list[str], *, mutation: bool,
     run_file = runfile.write(config, work / RUN_FILE,
                              pytest_args=tuple(pytest_args), mutation=mutation)
     say(f"python: {interpreter}")
+    # The adapter keeps the run's position current beside its manifest, and the heartbeat reads it
+    # (`dev07-1-5`). Cleared first, so a position said here was produced by THIS run.
+    progress = work / "progress.txt"
+    progress.unlink(missing_ok=True)
+    stop, watcher = _heartbeat("suite", say, progress, label="python")
     # The child's chatter is relayed by this process rather than handed the descriptor. Letting it
     # inherit stdout corrupts the neutral format (`dev07-5-3`), because `contextlib.redirect_stdout`
     # rebinds only Python's `sys.stdout` and a subprocess writes straight onto the channel `--json`
@@ -289,6 +294,9 @@ def _python(config: Config, pytest_args: list[str], *, mutation: bool,
             # file (`dev07-2-3-ur4`) — the Java path's behaviour, for the same promise.
             _stop_and_restore(child, config.root, say)
             raise
+        finally:
+            stop.set()
+            watcher.join(timeout=1)
     if child.returncode != 0 or not manifest_path.is_file():
         raise LaunchFailed(
             f"the Python adapter failed under {interpreter} (exit {child.returncode})")
@@ -1216,7 +1224,8 @@ def _agent_before_jdwp() -> str:
 HEARTBEAT_SECONDS = 20
 
 
-def _heartbeat(what: str, say, progress: Path | None = None, unit: str = "tests") -> "tuple":
+def _heartbeat(what: str, say, progress: Path | None = None, unit: str = "tests",
+               label: str = "java") -> "tuple":
     """Say where a long run has got to, so an operator can decide whether to wait.
 
     **A heartbeat that only repeats itself explains why a run is slow and never where it is.**
@@ -1242,18 +1251,18 @@ def _heartbeat(what: str, say, progress: Path | None = None, unit: str = "tests"
             waited = int(time.monotonic() - started)
             where = position()
             if where:
-                say(f"java: {what} running, {waited}s{where}")
+                say(f"{label}: {what} running, {waited}s{where}")
             elif progress is not None:
                 # A position was expected and has not arrived. The run is still starting up —
                 # discovering tests, or building the plan — and saying so is better than a fraction
                 # nobody measured.
-                say(f"java: {what} running, {waited}s — starting up")
+                say(f"{label}: {what} running, {waited}s — starting up")
             else:
                 # NO POSITION IS EXPECTED AT ALL, which is not the same as one not having arrived.
                 # This said "discovering tests" for both, so a phase that discovers nothing —
                 # mutation, which is compiling and running mutants — reported an activity it was
                 # not performing, in the phase that runs longest and is least able to afford it.
-                say(f"java: {what} running, {waited}s")
+                say(f"{label}: {what} running, {waited}s")
 
     watcher = threading.Thread(target=tick, daemon=True)
     watcher.start()
@@ -1277,8 +1286,14 @@ def _position(progress: Path | None, elapsed: float, unit: str) -> str:
         return ""
     done, discovered = int(done), int(discovered)
     if discovered < 1:
-        return ""
+        # No total was found (a discovery that failed where the run itself did not): the count is
+        # still true and still decides whether anything is moving, so it is said without a fraction.
+        return f" — {done} {unit} done" if done >= 1 else ""
     share = f"{done}/{discovered} {unit} ({done * 100 // discovered}%)"
+    if done >= discovered:
+        # Nothing is left to estimate, and a countdown to zero beside a phase that goes on (a
+        # mutation pass after the suite, in the one process) would read as a run that has stalled.
+        return f" — {share}, finished"
     if done < 1 or elapsed < 1:
         return f" — {share}"
     left = (discovered - done) * elapsed / done
@@ -1554,6 +1569,14 @@ def _dotnet(config: Config, *, report: Callable[[str], None] | None,
                                      variables))
 
     say(f"dotnet: {built.name}, where the build wrote it")
+    # The collector is told how many tests there are, because the runner never tells it, and keeps
+    # the run's position current beside the manifest (`dev07-1-5`). Cleared first, so a position
+    # said here was produced by THIS run.
+    progress = work / "progress.txt"
+    progress.unlink(missing_ok=True)
+    with run_file.open("a") as facts:
+        facts.write(f"discovered\t{_discovered_dotnet(dotnet, built, config.root, work / 'listing.txt')}\n")
+    stop, watcher = _heartbeat("suite", say, progress, label="dotnet")
     with (work / "run.out").open("w") as out:
         try:
             _run_tree([dotnet, "test", str(built), "--settings", str(settings)],
@@ -1561,6 +1584,9 @@ def _dotnet(config: Config, *, report: Callable[[str], None] | None,
         except subprocess.TimeoutExpired:
             raise LaunchFailed(f"the .NET suite did not finish in {SUITE_TIMEOUT}s — see "
                                f"{work / 'run.out'}") from None
+        finally:
+            stop.set()
+            watcher.join(timeout=1)
 
     if not manifest_path.is_file():
         raise LaunchFailed(
@@ -1590,6 +1616,31 @@ def _dotnet(config: Config, *, report: Callable[[str], None] | None,
             "`production` names the production assemblies, by assembly name")
         _name_the_exact_patterns(config, say, adapter="dotnet", noun="assembly")
     return Manifest.read(manifest_path), blind
+
+
+def _discovered_dotnet(dotnet: str, built: Path, cwd: Path, listing: Path) -> int:
+    """How many tests the runner will find in a built test assembly, or none where it cannot say.
+
+    Asked of the runner itself (`--list-tests`) because the count a position is read against is
+    the runner's, theory rows included — and without the weave, which is not needed to count and
+    would be paid for twice. A discovery that fails costs the denominator and never the run: the
+    position is then said as a count with no total.
+    """
+    try:
+        # Stopped as a tree, like the run it precedes: an interrupt that lands here must not leave
+        # a testhost behind, and the discovery is a `dotnet test` that starts one.
+        with listing.open("w") as out:
+            code = _run_tree([dotnet, "test", str(built), "--list-tests"], cwd=cwd, stdout=out,
+                             timeout=SUITE_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return 0
+    if code != 0:
+        return 0
+    lines = listing.read_text(errors="replace").splitlines()
+    for number, line in enumerate(lines):
+        if "The following Tests are available" in line:
+            return sum(1 for one in lines[number + 1:] if one.startswith("    ") and one.strip())
+    return 0
 
 
 #: The CLR Instrumentation Engine's class id, as the profiler variables name it.

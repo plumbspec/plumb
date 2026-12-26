@@ -855,6 +855,7 @@ def test_the_board_counts_the_tests_it_observed_rather_than_reciting_them():
 
 
 @needs_jvm
+@pytest.mark.proves("dev07-1-5", depth="component")
 @pytest.mark.proves("dev07-1-3", depth="component")
 def test_a_long_run_says_where_it_has_got_to():
     """A heartbeat that only repeats itself explains why a run is slow and never where it is.

@@ -47,6 +47,11 @@ namespace PlumbSpec
 
         private bool entryPointsDeclared;
 
+        /// <summary>How many tests the launcher found before the run, or none where it could not
+        /// (dev07-1-5). The collector is never told a total by the runner, so this is what turns a
+        /// count into a position.</summary>
+        private int discovered;
+
         public void Initialize(IDataCollectionSink dataCollectionSink) { }
 
         public void TestSessionStart(TestSessionStartArgs testSessionStartArgs)
@@ -57,6 +62,8 @@ namespace PlumbSpec
             foreach (var fact in RunFile.Read(runFile, "archetype"))
                 if (fact.Length == 2) manifest.DeclareArchetype(fact[0], fact[1]);
             entryPointsDeclared = RunFile.Read(runFile, "entrypoint").Count > 0;
+            var found = RunFile.Read(runFile, "discovered");
+            if (found.Count > 0 && int.TryParse(found[0][0], out var total)) discovered = total;
             // The moment "not reported" becomes a real zero: from here an empty count means this
             // run looked and found nothing (dev07-3-2).
             manifest.ObservedTests = 0;
@@ -70,6 +77,7 @@ namespace PlumbSpec
             if (test == null) return;
             seen.Add(test.Id);
             manifest.ObservedTests = seen.Count;
+            SayPosition();
             var name = NameOf(test);
             var result = Outcome(testCaseEndArgs.TestOutcome);
             var (type, method) = Citations.Split(test.FullyQualifiedName);
@@ -210,6 +218,27 @@ namespace PlumbSpec
             if (name.IndexOf('(') < 0 && row >= 0 && display.EndsWith(")", StringComparison.Ordinal))
                 name += display.Substring(row);
             return name;
+        }
+
+        /// <summary>
+        /// Where the run has got to, as <c>done discovered millis</c> beside the manifest
+        /// (dev07-1-5) — the file the JVM runner and the Python adapter keep, so the launcher reads
+        /// every adapter the one way. Rewritten rather than appended, so it is the current position
+        /// and never a log; and never allowed to fail a run, because it is a courtesy.
+        /// </summary>
+        private void SayPosition()
+        {
+            if (manifestPath == null) return;
+            try
+            {
+                var beside = Path.Combine(Path.GetDirectoryName(manifestPath) ?? ".", "progress.txt");
+                File.WriteAllText(beside,
+                    seen.Count + " " + discovered + " " + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            }
+            catch (Exception)
+            {
+                // Progress is a courtesy. The run is the point.
+            }
         }
 
         private void ReadConfiguration(string? configuration)

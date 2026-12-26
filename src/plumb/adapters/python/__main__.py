@@ -64,7 +64,8 @@ def main(argv: list[str] | None = None) -> int:
                            marker=marker[0] if marker else "proves",
                            mutation=OptIn(enabled=mutation),
                            report=lambda line: print(line, file=sys.stderr, flush=True),
-                           edges_to=Path(out).with_name("edges.tsv"))
+                           edges_to=Path(out).with_name("edges.tsv"),
+                           progress_to=Path(out).with_name("progress.txt"))
     except SuiteAborted as aborted:
         # No manifest is written: the launcher treats a missing one as the adapter being unable
         # to answer, which is exactly what this is.
