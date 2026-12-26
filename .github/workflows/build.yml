@@ -93,7 +93,7 @@ jobs:
         with:
           dotnet-version: |
             6.0.x
-            10.0.402
+            10.0.403
 
       # From `adapters/dotnet`, where its `global.json` pins the SDK: the runner carries newer ones
       # (10.0.404, 11.0.100), and anywhere else the newest of them builds it.

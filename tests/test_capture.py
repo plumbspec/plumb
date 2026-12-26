@@ -39,7 +39,11 @@ def server(tmp_path, request):
         {"credential": "tester-secret-token", "label": "a tester", "relationship": "trusted-tester"},
     ]}))
     received = tmp_path / "received"
-    httpd = build(received, host="127.0.0.1", port=0, **options)
+    # No reserve unless a test asks for one: the default is read from the real disk, so a holder
+    # built with it answers 507 on any machine with less than a gigabyte free — which is a fact about
+    # the machine the suite ran on and not about the holder (`dev07-6-2-2-2`). The tests that are
+    # about the reserve say what they want.
+    httpd = build(received, host="127.0.0.1", port=0, **{"reserve_bytes": 0, **options})
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_address[1]}", received
     httpd.shutdown()
@@ -945,7 +949,10 @@ def _through_main(argv, during):
 
 
 def _held_in(tmp_path, *options):
-    return ["--store", str(tmp_path / "held"), "--port", "0", "--pool", "0", *options]
+    # `--reserve 0` first, so a test about the reserve (which passes its own, after) still decides it:
+    # the default reads the real disk, and a suite must not pass or fail by how full the host is.
+    return ["--store", str(tmp_path / "held"), "--port", "0", "--pool", "0", "--reserve", "0",
+            *options]
 
 
 @pytest.mark.proves("dev07-6-2-2-2", depth="wiring")

@@ -19,7 +19,7 @@ Every builder uses the same SDK. `global.json` pins it exactly and refuses to ro
 
 | | linux-x64 | win-x64 |
 |---|---|---|
-| .NET SDK | 10.0.402, as `global.json` pins it | 10.0.402, as `global.json` pins it |
+| .NET SDK | 10.0.403, as `global.json` pins it | 10.0.403, as `global.json` pins it |
 | .NET runtime for the sample's tests | 6.0, the floor | 6.0, the floor |
 | Python | 3.9 or newer, with the project installed (`pip install -e ".[dev]"`) | 3.9 or newer, with the project installed |
 | goldspec | a checkout beside plumb's (`spec/` imports it) | a checkout beside plumb's |
@@ -28,7 +28,7 @@ Every builder uses the same SDK. `global.json` pins it exactly and refuses to ro
 | Native linker for the instrumenter | `gcc` — the project asks for it, not clang | the MSVC linker and a Windows SDK: Visual Studio Build Tools with the "Desktop development with C++" workload (NativeAOT's prerequisites, https://aka.ms/nativeaot-prerequisites). Without them `dotnet publish` stops with "Platform linker not found" |
 | Anything else | docker, for the libxml2 step | *to be filled from the next Windows build* |
 
-The Windows column was first run on Windows 11 with SDK 10.0.402, which built the managed half and
+The Windows column was first run on Windows 11 with SDK 10.0.403, which built the managed half and
 stopped at the instrumenter's publish for want of the linker row above. Whoever builds there next
 should correct this table with what they find, and add what it does not name.
 

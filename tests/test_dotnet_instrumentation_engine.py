@@ -302,4 +302,4 @@ def test_every_builder_uses_one_sdk():
     """Every platform's instrumenter is published by its own builder, and the adapter is one release:
     the SDK is pinned exactly, never rolled forward to whatever a builder happens to have."""
     pinned = json.loads((REPO / "adapters" / "dotnet" / "global.json").read_text())["sdk"]
-    assert pinned == {"version": "10.0.402", "rollForward": "disable"}
+    assert pinned == {"version": "10.0.403", "rollForward": "disable"}

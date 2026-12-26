@@ -52,7 +52,7 @@ engine loads, built from the same planning sources — and `sample`, the fixture
 under `sample/Tests` with `App` as its production, and `NUnitTests` and `MSTestTests`, each citing
 one test per way its framework spells a result. All target
 `net6.0`, the floor, so the sample's tests run on the floor runtime whatever SDK built them;
-`global.json` pins the SDK that builds them to exactly 10.0.402, never rolled forward, so every
+`global.json` pins the SDK that builds them to exactly 10.0.403, never rolled forward, so every
 platform's builder publishes with the same one.
 
 ## Citing
