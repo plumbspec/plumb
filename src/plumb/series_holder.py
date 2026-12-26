@@ -108,6 +108,22 @@ _subject_locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
 
+def _usage(path):
+    """The disk a path will live on — the nearest directory that exists.
+
+    The store is not made until the first history is written, and the free space of a path that is
+    not there cannot be read. That was taken for *an unreadable disk*, which refuses nothing
+    (`dev07-6-2-2-2-sr5`), so a holder on its first day accepted whatever the reserve said and printed
+    no startup report. The volume was always there; only the directory was not.
+    """
+    import shutil
+
+    where = Path(path)
+    while not where.exists() and where != where.parent:
+        where = where.parent
+    return shutil.disk_usage(where)
+
+
 def _lock_for(subject: str) -> threading.Lock:
     with _locks_guard:
         return _subject_locks.setdefault(subject, threading.Lock())
@@ -234,10 +250,8 @@ class SupportHandler(BaseHTTPRequestHandler):
         self._evict_if_over_pool()
 
     def _free_bytes(self) -> int:
-        import shutil
-
         try:
-            return shutil.disk_usage(self.store_root).free
+            return _usage(self.store_root).free
         except OSError:
             return -1  # unreadable: never refuse on a reading we do not have
 
@@ -254,10 +268,8 @@ class SupportHandler(BaseHTTPRequestHandler):
         That is the exact failure this exists to prevent, arriving through the mechanism meant to
         prevent it.
         """
-        import shutil
-
         try:
-            return shutil.disk_usage(self.store_root).free - self.server.reserve_bytes
+            return _usage(self.store_root).free - self.server.reserve_bytes
         except OSError:
             return 1  # unreadable disk: do not refuse on a reading we do not have
 
@@ -368,7 +380,6 @@ def build(store_root: Path | str, host="127.0.0.1", port=8081,
     # Said at startup rather than discovered on a write: a host that is already under its reserve is
     # one that will refuse the first transmission it is offered, and an operator should learn that
     # from the log line they read when they start it.
-    import shutil
 
     # A custodial store on storage the OS clears is `dev07-6-1`'s *we lost it* arriving by
     # configuration — and it would be silent, because an emptied directory reads exactly like one
@@ -379,12 +390,12 @@ def build(store_root: Path | str, host="127.0.0.1", port=8081,
               f"is custodial and a cleared store reads exactly like one nothing was written to — "
               f"point --store somewhere durable.", flush=True)
     try:
-        free = shutil.disk_usage(Path(store_root)).free
+        free = _usage(store_root).free
         mib = lambda n: f"{n // (1024 * 1024)} MiB"
         pool = pool_bytes if pool_bytes is not None else POOL_BYTES
         print(f"plumb: {mib(free)} free · writes refused under {mib(reserve_bytes)} · "
               f"holding at most {mib(pool)}", flush=True)
-        total = shutil.disk_usage(Path(store_root)).total
+        total = _usage(store_root).total
         if pool >= total:
             print(f"plumb: the pool ({mib(pool)}) is at or above this whole filesystem "
                   f"({mib(total)}) — that is not a bound. Set --pool below what the volume can "

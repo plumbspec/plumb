@@ -1037,3 +1037,64 @@ def test_startup_says_what_is_free_what_it_refuses_under_and_the_most_it_will_ho
 
     assert "not a bound" in started("--pool", str(100 * 1024)), \
         "a pool at or above the whole filesystem is named as no bound"
+
+
+@pytest.mark.proves("dev07-6-2-2-2", depth="wiring")
+def test_a_store_not_made_yet_is_still_under_the_reserve(tmp_path, capsys):
+    """`dev07-6-2-2-2-ur1` and `-ur4` on a holder's first day. The store directory does not exist
+    until the first history is written, and the free space of a path that is not there cannot be read
+    — which the holder took for *an unreadable disk*, accepted the first write whatever the reserve,
+    and printed no startup report. The volume is the nearest directory that does exist. The disk is
+    the real one here, because a patched one could not show this: it answers for any path."""
+    reserve_mib = 2**40                                  # more than any volume has free, in MiB
+
+    def asked(endpoint):
+        return _post_series(endpoint, "first", [A_FACT])
+
+    status, refusal = _through_main(
+        ["--store", str(tmp_path / "not" / "yet" / "held"), "--port", "0", "--pool", "0",
+         "--reserve", str(reserve_mib)], asked)
+    said = capsys.readouterr().out
+
+    assert "MiB free" in said and "refused under" in said, "the startup report is said"
+    assert status == 507 and refusal["retryable"] is True, "and the first write is refused"
+    assert not list((tmp_path / "not" / "yet" / "held").rglob("*.jsonl")), "and nothing was held"
+
+
+@pytest.mark.proves("dev07-6-2-2-1", depth="wiring")
+@pytest.mark.parametrize("server", [{"reserve_bytes": 2**60}], indirect=True)
+def test_a_holder_with_no_room_says_so_in_the_pushers_own_log(tmp_path, server, capsys):
+    """`dev07-6-2-2-1-sr3`: a refusal says which kind it is, and the holder does — its reply says it
+    has no room and the backlog is still the sender's. The pusher printed only `destination said 507`,
+    which in a CI log is a number nobody can act on: the words were sent and never shown."""
+    endpoint, _ = server
+    store = _a_store_with(tmp_path, _a_run("t::a"))
+    enrolment = _enrolled_for(tmp_path, endpoint, "pushed-by-hand")
+
+    assert cli.main(["series", "push", str(store), "--enrolment", str(enrolment)]) == 0
+    said = capsys.readouterr().out
+
+    assert "not pushed" in said and "507" in said
+    assert "no room" in said, f"the holder's own words reach the log: {said!r}"
+    assert "backlog is still yours" in said
+
+
+@pytest.mark.proves("dev07-6-2-2-1", depth="unit")
+@pytest.mark.parametrize("body, shown", [
+    (b'{"error": "no room", "retryable": true}', " — no room"),
+    (b'{"error": "a\\u001b[31mred\\nline"}', " — a[31mredline"),
+    (b'{"error": "' + b"x" * 500 + b'"}', " — " + "x" * 200),
+    (b"<html>502 Bad Gateway</html>", ""),
+    (b'{"error": 7}', ""),
+    (b"", ""),
+])
+def test_a_refusals_own_words_are_one_short_printable_line_or_nothing(body, shown):
+    """A remote party's text going into a local log is never a page, a traceback or a terminal
+    escape — it is what the holder said in a line, or nothing, and the status code stays either way."""
+    import io
+    import urllib.error
+
+    from plumb.transmit import _why
+
+    refused = urllib.error.HTTPError("http://holder/series/x", 507, "no room", {}, io.BytesIO(body))
+    assert _why(refused) == shown

@@ -184,6 +184,16 @@ ALL_DISPATCHED_FLOOR = 5
 #: could ever have used it was prevented by the seam, and two passing tests made it look alive.
 WIRED_RUNGS = frozenset({"wiring", "standards-integration", "smoke", "smoke/e2e", "e2e"})
 
+#: Every rung a citation may claim (`dev07-4-2-sr1`): the isolation rungs and the wired ones. A fixed
+#: ladder, and nothing a project declares widens it — depth is the one input a person types, so it
+#: is the one a typo reaches, and a word the ladder does not have is named rather than carried.
+DEPTH_VOCABULARY = frozenset({"unit", "component"}) | WIRED_RUNGS
+
+
+def outside_the_ladder(depth: str) -> bool:
+    """A depth that was claimed and is not a rung. No depth at all claims nothing, so it is not one."""
+    return bool(depth) and depth not in DEPTH_VOCABULARY
+
 
 def contradicts_claimed_depth(depth: str, grounding: str) -> bool:
     """``dev07-4-2`` — is this citation's claimed rung refuted by what actually executed?
@@ -308,7 +318,8 @@ CONDITIONS = {
     ),
     DEPTH_UNSUPPORTED: Condition(
         code=DEPTH_UNSUPPORTED,
-        what="a citation claims it reached the wired system, and its execution never did",
+        what="a citation claims a depth its evidence does not support — a wired rung its execution "
+             "never reached, or a word that is not a rung of the ladder",
         # **Which branch does what, because they do different things.** Both end this complaint and
         # only one advances the story, and the text used to offer them as equals — leading with the
         # one that does not. A reader who lowered the depth exactly as instructed watched the
@@ -316,9 +327,11 @@ CONDITIONS = {
         # worked. Reaching an entry point goes first for the same reason: `dev07-5-2` makes the board
         # say what would make a check possible, and that must not open with the option that moves
         # the verdict no further.
-        next_step="drive the story through a declared entry point, which is what a wired claim "
-                  "needs to hold — or lower the claimed depth, which ends this complaint and "
-                  "moves the verdict no further on its own",
+        next_step="if the depth is not one of unit, component, wiring, standards-integration, "
+                  "smoke, smoke/e2e or e2e, spell it as one; otherwise drive the story through a "
+                  "declared entry point, which is what a wired claim needs to hold — or lower the "
+                  "claimed depth, which ends this complaint and moves the verdict no further on "
+                  "its own",
         # Language-neutral on purpose. Every one of these is printed to whoever ran the command,
         # and the citation syntax differs per language — a Java user was being shown a pytest
         # marker, which is advice they cannot act on and cannot tell is not meant for them.
@@ -644,11 +657,15 @@ def derive(story_id: str, story: Story) -> Verdict:
     # A rung the run refuted is surfaced below as `depth.unsupported` and is not also reached
     # (`dev07-4-3-ur04`).
     achieved = tuple(sorted({c.depth for c in passing
-                             if c.depth and not contradicts_claimed_depth(c.depth, c.grounding)}))
+                             if c.depth and not outside_the_ladder(c.depth)
+                             and not contradicts_claimed_depth(c.depth, c.grounding)}))
     conditions = ()
     # dev07-4-2: a claimed rung the execution refutes is surfaced whatever the status — a story can be
-    # proven by one citation while another lies about how deep it reached.
-    if any(contradicts_claimed_depth(c.depth, c.grounding) for c in passing):
+    # proven by one citation while another lies about how deep it reached. So is a claimed word that
+    # is not a rung at all (`dev07-4-2-sr1`): one condition for both, because both are a depth the
+    # evidence does not support, and what the reader does about each is said in its next step.
+    if any(contradicts_claimed_depth(c.depth, c.grounding) or outside_the_ladder(c.depth)
+           for c in passing):
         conditions += (DEPTH_UNSUPPORTED,)
     # dev07-1-4's stated limit, made visible rather than left to be discovered: grounded on the
     # strength of one call, while another went somewhere no entry point reaches.
