@@ -56,4 +56,3 @@ mutation = false
 # second home for the same fact. One home, and the same one for every adapter.
 [archetypes]
 "dev07-4-3"   = "structural"
-"dev07-4-1"  = "structural"
