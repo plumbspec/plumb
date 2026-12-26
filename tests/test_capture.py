@@ -203,6 +203,7 @@ def test_never_held_and_emptied_are_different_answers(server):
     assert status == 404 and "nothing held" in refused["error"]
 
 
+@pytest.mark.proves("dev07-6-2-2-2", depth="wiring")
 @pytest.mark.proves("dev07-6-2", depth="wiring")
 def test_an_overgrown_series_is_compacted_and_still_replays(server):
     """Compaction is triggered **by a write** because this service has no scheduler, and adding one
@@ -239,6 +240,7 @@ def test_an_overgrown_series_is_compacted_and_still_replays(server):
     assert any(r.get("test") == "t::a" for r in returned["records"]), "while still saying what is true"
 
 
+@pytest.mark.proves("dev07-6-2-2-2", depth="wiring")
 @pytest.mark.proves("dev07-6-2", depth="wiring")
 def test_eviction_drops_the_least_recently_retrieved_and_leaves_a_tombstone(server, monkeypatch):
     """**Any write may evict any subject**, which is the hole this closes.
@@ -541,6 +543,7 @@ def test_the_producer_batches_under_what_the_receiver_says_it_accepts(server):
         "the receiver ever tightening it")
 
 
+@pytest.mark.proves("dev07-6-2-2-2", depth="wiring")
 @pytest.mark.proves("dev07-6-2", depth="wiring")
 def test_a_tombstone_is_not_evicted_again_and_does_not_cost_a_live_subject(server, monkeypatch):
     """Evicting an already-tombstoned subject rewrites one short line with another and frees
@@ -874,3 +877,163 @@ def test_the_holder_runs_as_a_module(tmp_path):
                           env={**__import__("os").environ,
                                "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")})
     assert done.returncode == 0 and "--port" in done.stdout, done.stdout + done.stderr
+
+
+# ── what the holder may spend (dev07-6-2-2-2) ────────────────────────────────────
+
+def _disk(monkeypatch, free=None, total=100 * 1024**3):
+    """The volume as the holder will read it, changeable between two writes.
+
+    Patched where the holder asks (`shutil.disk_usage`) and never faked in the holder: what is
+    under test is what it *does with* a reading, and a real disk cannot be made to run short on
+    demand. `free` is a one-item list so a test can move it, and `None` makes the reading fail.
+    """
+    import collections
+    import shutil
+
+    usage = collections.namedtuple("usage", "total used free")
+    cell = [free]
+
+    def reading(_path):
+        if cell[0] is None:
+            raise OSError("no reading")
+        return usage(total, total - cell[0], cell[0])
+
+    monkeypatch.setattr(shutil, "disk_usage", reading)
+    return cell
+
+
+A_FACT = {"subject": "S-1", "test": "t::a", "about": None, "grounding": "inert",
+          "when": "2026-08-01T09:00:00Z", "result": "passed"}
+
+
+def _through_main(argv, during):
+    """Run the holder the way an operator does — `main`, in this thread — and talk to it meanwhile.
+
+    The board can follow only work done in the thread an entry point was entered from, so a holder
+    started on a side thread is one it cannot say anything about (`grounding.dispatched`). Here
+    `main` serves in the test's own thread and a helper does the asking, then stops it. The helper
+    waits on `/health` first, because a request is only answered once the server is serving, and
+    stopping one that has not begun serving would wait forever.
+    """
+    from plumb import series_holder
+
+    outcome = {}
+
+    def asking():
+        try:
+            for _ in range(200):
+                if getattr(series_holder, "_serving", None) is not None:
+                    break
+                time.sleep(0.02)
+            endpoint = f"http://127.0.0.1:{series_holder._serving.server_address[1]}"
+            urllib.request.urlopen(f"{endpoint}/health").read()
+            outcome["result"] = during(endpoint)
+        except BaseException as failed:  # noqa: BLE001 — re-raised in the test's own thread
+            outcome["error"] = failed
+        finally:
+            if getattr(series_holder, "_serving", None) is not None:
+                series_holder._serving.shutdown()
+
+    helper = threading.Thread(target=asking, daemon=True)
+    helper.start()
+    series_holder.main(argv)
+    helper.join(10)
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome.get("result")
+
+
+def _held_in(tmp_path, *options):
+    return ["--store", str(tmp_path / "held"), "--port", "0", "--pool", "0", *options]
+
+
+@pytest.mark.proves("dev07-6-2-2-2", depth="wiring")
+def test_under_the_reserve_the_holder_stops_accepting_and_never_starts_discarding(
+        tmp_path, monkeypatch):
+    """`dev07-6-2-2-2-ur1` and `-ur2`. The headroom is the operator's number (`--reserve`) and is read
+    from the disk on every write, so the same running holder refuses when the volume is short and
+    accepts again when it is not — and in between it has discarded nothing, though the pool is set
+    so low that any pass that ran would have. A host low on disk is the holder's shortage, and
+    paying for it with a history it promised to keep is the failure this exists to refuse."""
+    from plumb import series_holder as receiver_module
+
+    free = _disk(monkeypatch, free=10 * 1024**3)
+
+    def asked(endpoint):
+        assert _post_series(endpoint, "held", [A_FACT])[0] == 201
+        time.sleep(0.3)        # that write's own housekeeping runs after its reply, at the old pool
+        log = next((tmp_path / "held" / "series").glob("**/held.jsonl"))
+        before = log.read_text()
+
+        free[0] = 100 * 1024 * 1024              # under the 256 MiB the operator said to leave
+        monkeypatch.setattr(receiver_module, "POOL_BYTES", 10)  # any eviction pass would drop it
+        status, refusal = _post_series(endpoint, "held", [{**A_FACT, "test": "t::b"}])
+        assert status == 507 and refusal["retryable"] is True, "no room is retryable, never terminal"
+        assert _post_series(endpoint, "another", [A_FACT])[0] == 507, "for any subject, not one"
+        time.sleep(0.3)                                       # housekeeping runs after a reply
+        assert log.read_text() == before, "nothing was added, and nothing held was touched"
+        assert "discarded_from" not in log.read_text()
+
+        free[0] = 10 * 1024**3                   # the volume recovers; nobody restarts anything
+        assert _post_series(endpoint, "held", [{**A_FACT, "test": "t::c"}])[0] == 201
+
+    _through_main(_held_in(tmp_path, "--reserve", "256"), asked)
+
+
+@pytest.mark.proves("dev07-6-2-2-2", depth="wiring")
+def test_a_free_space_figure_that_cannot_be_read_refuses_nothing(tmp_path, monkeypatch):
+    """`dev07-6-2-2-2-sr5`. A holder that refused on a reading it did not have would turn an
+    unreadable disk into an outage for everybody it holds for."""
+    _disk(monkeypatch, free=None)
+    status = _through_main(_held_in(tmp_path),
+                           lambda endpoint: _post_series(endpoint, "held", [A_FACT])[0])
+    assert status == 201
+
+
+@pytest.mark.proves("dev07-6-2-2-2", depth="wiring")
+def test_compaction_that_fails_never_fails_a_held_record(tmp_path, monkeypatch):
+    """`dev07-6-2-2-2-sr4`. The record is stored and acknowledged before housekeeping starts, so
+    a compaction that breaks is reported and the history is still whole and still handed back."""
+    from plumb.holder import FileHolder
+
+    tried = []
+
+    def broken(self, subject, reason):
+        tried.append(subject)
+        raise RuntimeError("the disk went away mid-compaction")
+
+    monkeypatch.setattr(FileHolder, "compact", broken)
+
+    def asked(endpoint):
+        for n in range(8):             # far enough past the ratio that a compaction is attempted
+            status, _ = _post_series(endpoint, "busy", [
+                {**A_FACT, "result": "passed" if n % 2 else "failed"},
+                {"run": f"2026-08-0{n + 1}T09:00:00Z", "observed": 1}])
+            assert status == 201, "the write was held although what followed it broke"
+        assert _settles(lambda: tried), "a compaction was attempted, so what follows is what it left"
+        return _get_series(endpoint, "busy")
+
+    status, returned = _through_main(_held_in(tmp_path), asked)
+    assert status == 200 and len(returned["records"]) == 16, "every record is still there"
+
+
+@pytest.mark.proves("dev07-6-2-2-2", depth="wiring")
+def test_startup_says_what_is_free_what_it_refuses_under_and_the_most_it_will_hold(
+        tmp_path, monkeypatch, capsys):
+    """`dev07-6-2-2-2-ur4`, and `-ur3` for a pool that is no bound at all."""
+    mib = 1024 * 1024
+    _disk(monkeypatch, free=10 * 1024 * mib, total=100 * 1024 * mib)
+
+    def started(*options):
+        _through_main(["--store", str(tmp_path / "held"), "--port", "0", "--reserve", "512",
+                       *options], lambda endpoint: None)
+        return capsys.readouterr().out
+
+    said = started("--pool", "100")
+    assert "10240 MiB free" in said and "refused under 512 MiB" in said
+    assert "holding at most 100 MiB" in said
+    assert "not a bound" not in said, "a pool the volume can hold is a bound, and is not remarked on"
+
+    assert "not a bound" in started("--pool", str(100 * 1024)), \
+        "a pool at or above the whole filesystem is named as no bound"
