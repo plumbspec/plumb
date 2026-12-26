@@ -468,3 +468,94 @@ def test_the_tool_pins_the_key_the_install_docs_publish():
     published = (Path(__file__).parents[1] / "docs" / "installing.md").read_text()
     assert pinned == RELEASE_KEY
     assert " ".join([pinned[i:i + 4] for i in range(0, 20, 4)]) in published
+
+
+# ── the same refusals, reached the way an adopter reaches them: `plumb board` ─────────────────────
+#
+# The tests above call the fetch directly, which proves the fetch. What an adopter meets is a board
+# run that declares the .NET adapter, from an installed artifact, on the first run — so these drive
+# `plumb.cli:main` and read what it says and returns. A checkout never fetches (`_archive` is
+# nothing there), so the tool is made to believe it is installed and nothing else about it is
+# changed: the release is the stand-in `_release` publishes, a directory of files.
+
+def _boarded_as_installed(tmp_path, monkeypatch, capsys, *, rid=None, unreachable=False, **release):
+    """Run `plumb board` over a project declaring the .NET adapter, as an installed artifact would,
+    against a stand-in release. Returns the exit code and what was said on stderr."""
+    from plumb import cli, launch
+    from plumb.launch import LaunchFailed
+
+    try:
+        here = launch._engine_platform().rid
+    except LaunchFailed:
+        pytest.skip("this machine is a platform the engine is not shipped for")
+    _release(tmp_path, monkeypatch, rid=rid or here, **release)
+    if unreachable:
+        monkeypatch.setenv("PLUMB_BASE_URL", (tmp_path / "nowhere").as_uri())
+    root = tmp_path / "project"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "Tests.dll").write_bytes(b"")
+    (root / "plumb.toml").write_text('adapter = "dotnet"\n[dotnet]\ntests = "tests/Tests.dll"\n')
+    installed = tmp_path / "plumb.pyz"
+    installed.write_bytes(b"")
+    monkeypatch.setattr(launch, "_archive", lambda: installed)
+    return here, cli.main(["board", "--project", str(root)]), capsys.readouterr().err
+
+
+@pytest.mark.proves("dev00-1-1", depth="wiring")
+def test_a_board_run_refuses_an_adapter_that_does_not_match_its_checksum(tmp_path, monkeypatch,
+                                                                       capsys):
+    """`dev00-1-1-nfr1` and `-sr2` as an adopter meets them: the first run that declares the adapter
+    fetches it, the checksum fails, the run says so and exits as a board that could not be made, and
+    nothing it downloaded is left in the cache."""
+    from plumb import cli, launch
+
+    rid = launch._engine_platform().rid
+    _no_gpg(tmp_path, monkeypatch)
+    _, code, said = _boarded_as_installed(tmp_path, monkeypatch, capsys,
+                                          sums=f"{'a' * 64}  plumb-dotnet-{rid}.zip\n")
+
+    assert code == cli.EXIT_CANNOT_BOARD
+    assert "does not match its checksum" in said and "nothing unpacked" in said
+    assert not list((tmp_path / "cache").rglob("*.dll")), "nothing unverified lands in the cache"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in gpg is a shell script")
+@pytest.mark.proves("dev00-1-1", depth="wiring")
+def test_a_board_run_refuses_a_signature_that_does_not_verify(tmp_path, monkeypatch, capsys):
+    """`dev00-1-1-ur03`: a signature that fails is refused outright, never read past because the
+    checksum alone would have passed."""
+    from plumb import cli
+
+    _gpg(tmp_path, monkeypatch, valid=False)
+    _, code, said = _boarded_as_installed(tmp_path, monkeypatch, capsys, signed=True)
+
+    assert code == cli.EXIT_CANNOT_BOARD and "did NOT verify" in said
+    assert not list((tmp_path / "cache").rglob("*.dll")), "and nothing was unpacked"
+
+
+@pytest.mark.proves("dev00-1-1", depth="wiring")
+def test_a_board_run_names_a_platform_the_release_has_no_adapter_for(tmp_path, monkeypatch, capsys):
+    """`dev00-1-1-sr6`: refused as not built yet, naming the platforms that are — and not as a
+    failure of the project's own."""
+    from plumb import cli
+
+    _no_gpg(tmp_path, monkeypatch)
+    here, code, said = _boarded_as_installed(tmp_path, monkeypatch, capsys, rid="plan9-arm64")
+
+    assert code == cli.EXIT_CANNOT_BOARD
+    assert f"not built for {here} yet" in said and "plan9-arm64" in said
+
+
+@pytest.mark.proves("dev00-1-1", depth="wiring")
+def test_a_board_run_that_cannot_reach_the_release_names_its_own_install(tmp_path, monkeypatch,
+                                                                       capsys):
+    """`dev00-1-1-ur07` and `-nfr2`: the fault is the tool's install, said as that, with the URL it
+    could not reach and where an unpacked copy would be read from — a repair the adopter can make."""
+    from plumb import cli
+
+    _no_gpg(tmp_path, monkeypatch)
+    _, code, said = _boarded_as_installed(tmp_path, monkeypatch, capsys, unreachable=True)
+
+    assert code == cli.EXIT_CANNOT_BOARD
+    assert "nowhere/9.9.9/SHA256SUMS" in said
+    assert str(_cached(tmp_path)) in said
