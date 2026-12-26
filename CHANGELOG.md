@@ -2,6 +2,76 @@
 
 What each release gives you, and what to change to take it.
 
+## 0.12.0 — every adapter says where it has got to, and Plumb runs on Windows
+
+A long run now tells you how far it has got on all three adapters, not only Java. What a Windows
+machine hands Plumb, a path or a code page, is read and answered, where it ended in a traceback.
+0.11.0 was tagged and never published, so this release carries it: read its entry below as well.
+
+**Every adapter says where a run has got to.**
+
+- **A Python or .NET run prints its position, as a Java run already did.** While the suite runs, the
+  line that said only that it was running now says how many tests are done out of how many were
+  found, and how long that leaves at this pace:
+  `python: suite running, 40s — 120/300 tests (40%), ~60s left at 3.0 tests/s`. The label is the
+  adapter's: `python:`, `java:` or `dotnet:`. A finished suite reads `— 300/300 tests (100%),
+  finished`, not a countdown to zero beside a mutation pass that goes on in the same process.
+- **The position is a file you can read at any moment.** Each adapter keeps `progress.txt` beside its
+  manifest, `done discovered milliseconds`, rewritten on every test, so a wrapper or a second
+  terminal can read it without following the run's own output.
+- **A .NET run counts its tests first.** Its runner never says how many there are, so Plumb asks it
+  (`dotnet test --list-tests`) before the run starts, theory rows included. Where that fails the run
+  carries on and says how many are done without a total: `dotnet: suite running, 12s — 37 tests done`.
+
+**Plumb runs on Windows.**
+
+- **`plumb board` piped or redirected on Windows gives you the board.** A redirected stream there is
+  encoded in the legacy code page, which has no box-drawing characters, so the board's own heading
+  ended the run in `UnicodeEncodeError` and a redirect to a file got nothing. Plumb now writes
+  UTF-8 on both streams whatever the platform defaults to, and a character even UTF-8 cannot carry
+  is replaced and never raised. **A script that reads the output on Windows reads UTF-8.**
+- **What a run reads back from its children is read as UTF-8.** The adapter, the JVM and `git` were
+  read in the machine's code page, so a byte that page lacks raised on a reader thread and the
+  suite's own words were lost with a warning. Every such read is UTF-8, a byte that is not is
+  replaced, and the Python adapter writes UTF-8 to match.
+- **A Windows path in `plumb.toml` is told how to be written.** TOML reads a backslash inside double
+  quotes as an escape, so a path pasted from Windows was refused with a message about escapes. The
+  refusal now names the line and the two ways to write it:
+  `plumb.toml is not valid TOML — … (at line 3, column 9)` then `line 3 has a backslash inside a
+  double-quoted string … Write a path with forward slashes (C:/Users/me/x) or in single quotes
+  ('C:\Users\me\x').` Only that cause is told; a file broken another way is not.
+- **The .NET adapter is built and run on `win-x64`.** The instrumenter is published once per
+  platform; `adapters/dotnet/BUILDING.md` lists what each platform's builder needs, including the MSVC
+  linker and a Windows SDK for `win-x64`. Plumb's own .NET suite now looks for the instrumenter of
+  the platform it runs on and runs there, an interrupted run included.
+
+**A series holder counts the room it has.**
+
+- **A holder whose store does not exist yet refuses under its reserve, as one that does.** The
+  directory is made by the first write, and the free space of a path that is not there was taken for
+  an unreadable disk, so a holder on its first day accepted whatever `--reserve` said and printed no
+  startup line about free space. It now reads the volume the store will be on. **A holder on a disk
+  with less free than its reserve now answers 507 from the first write**; lower `--reserve` or make
+  room.
+- **A push the holder refused for room says what the holder said.** The client logged only
+  `destination said 507`; it now carries the holder's own words, cut to one printable line:
+  `destination said 507: this holder has no room to accept more; the backlog is still yours`.
+
+**A depth that is not a rung is named.**
+
+- **A typo in a claimed depth no longer reads as proven.** `depth="wirring"` came back `PROVEN
+  [wirring]` with nothing said. A depth outside the seven (`unit`, `component`, `wiring`,
+  `standards-integration`, `smoke`, `smoke/e2e`, `e2e`) now raises `depth.unsupported` and is left
+  out of the depths a story achieved; the condition says to spell it as one of the seven. A test
+  that claims no depth at all claims none, and is not told it is wrong.
+
+**The .NET instrumenter is compiled with the patched compiler.** SDK 10.0.402 resolved
+`Microsoft.DotNet.ILCompiler` 10.0.13, which advisory GHSA-p3jp-9v83-76w9 (a Brotli decoder
+out-of-bounds write, fixed in 10.0.14) names, and every restore warned NU1903. The adapter is built
+with SDK 10.0.403, which resolves the fixed one, so the published adapter no longer comes from a
+compiler with a known high-severity advisory. Anyone who builds the adapter needs exactly 10.0.403: `adapters/dotnet/global.json` pins it and
+refuses to roll forward.
+
 ## 0.11.0 — a run that leaves nothing behind
 
 Most of this release comes from running Plumb against real projects and watching what it left
