@@ -92,9 +92,9 @@ def instrumenter() -> Path:
     """The instrumenter, published native, with the config that names it beside it."""
     published = subprocess.run(
         ["dotnet", "publish", str(INSTRUMENTER), "-r", WHERE.rid, "-c", "Release", "-o", str(BUILT)],
-        cwd=INSTRUMENTER, capture_output=True, text=True, timeout=900, env=_environment())
+        cwd=INSTRUMENTER, capture_output=True, encoding="utf-8", errors="replace", timeout=900, env=_environment())
     assert published.returncode == 0, published.stdout[-3000:]
-    built = subprocess.run(["dotnet", "build", str(SAMPLE)], cwd=SAMPLE, capture_output=True, text=True,
+    built = subprocess.run(["dotnet", "build", str(SAMPLE)], cwd=SAMPLE, capture_output=True, encoding="utf-8", errors="replace",
                            timeout=600, env=_environment())
     assert built.returncode == 0, built.stdout[-3000:]
     return BUILT / "PlumbInstrumenter.config"
@@ -133,7 +133,7 @@ def _run(config: Path, work: Path, *extra: str, project: Path = SAMPLE
                         + "production\tApp\nversion\tprototype\n")
     output = next((project / "bin" / "Debug").iterdir())
     planned = subprocess.run(["dotnet", str(COLLECTOR), "plan", str(output), "Tests.dll", str(run_file),
-                              str(work / "plan.tsv")], capture_output=True, text=True, timeout=300,
+                              str(work / "plan.tsv")], capture_output=True, encoding="utf-8", errors="replace", timeout=300,
                              env=_environment())
     assert planned.returncode == 0, planned.stderr
     variables = {
@@ -169,7 +169,7 @@ def _run(config: Path, work: Path, *extra: str, project: Path = SAMPLE
     done = subprocess.run(
         ["dotnet", "test", "--no-build", "--settings", str(settings),
          "--results-directory", str(work / "results"), *extra],
-        cwd=project, capture_output=True, text=True, timeout=600, env=_environment())
+        cwd=project, capture_output=True, encoding="utf-8", errors="replace", timeout=600, env=_environment())
     _ran(done)
     report = work / "report.txt"
     facts = {}
@@ -189,7 +189,7 @@ def test_the_engine_loads_plumbs_instrumenter_into_the_testhost(instrumenter, tm
     """
     done, said, _ = _run(instrumenter, tmp_path)
     plain = subprocess.run(["dotnet", "test", "--no-build"], cwd=SAMPLE, capture_output=True,
-                           text=True, timeout=600, env=_environment())
+                           encoding="utf-8", errors="replace", timeout=600, env=_environment())
     _ran(plain)
     def summary(out: str):
         counts = re.search(r"Failed:\s+\d+, Passed:\s+\d+, Skipped:\s+\d+, Total:\s+\d+", out)
@@ -222,7 +222,7 @@ def test_plumbs_instrumenter_and_microsofts_coverage_both_run(instrumenter, tmp_
     # tokens at other members — eight tests failed that pass, and facts moved between tests.
     _assert_parity(facts, "with coverage")
     plain = subprocess.run(["dotnet", "test", "--no-build"], cwd=SAMPLE, capture_output=True,
-                           text=True, timeout=600, env=_environment())
+                           encoding="utf-8", errors="replace", timeout=600, env=_environment())
     _ran(plain)
     counts = re.compile(r"Failed:\s+\d+, Passed:\s+\d+, Skipped:\s+\d+, Total:\s+\d+")
     assert counts.search(done.stdout).group(0) == counts.search(plain.stdout).group(0), (
@@ -243,7 +243,7 @@ def net10_sample(tmp_path_factory) -> Path:
     project.write_text(project.read_text().replace("net6.0", "net10.0")
                        .replace('"17.8.0"', '"17.14.1"').replace('"2.8.2"', '"3.1.4"'))
     built = subprocess.run(["dotnet", "build", str(project.parent)], cwd=root, capture_output=True,
-                           text=True, timeout=600, env=_environment())
+                           encoding="utf-8", errors="replace", timeout=600, env=_environment())
     assert built.returncode == 0, built.stdout[-3000:]
     return project.parent
 
@@ -267,7 +267,7 @@ def test_the_whole_weave_as_the_runtime_compiles_gives_every_test_its_fact(
     assert not [line for line in said if line.startswith(("left", "failed"))], said
     _assert_parity(facts, runtime)
     plain = subprocess.run(["dotnet", "test", "--no-build"], cwd=project, capture_output=True,
-                           text=True, timeout=600, env=_environment())
+                           encoding="utf-8", errors="replace", timeout=600, env=_environment())
     _ran(plain)
     counts = re.compile(r"Failed:\s+\d+, Passed:\s+\d+, Skipped:\s+\d+, Total:\s+\d+")
     assert counts.search(done.stdout) and counts.search(done.stdout).group(0) == \

@@ -136,7 +136,7 @@ def _cited_python(config: Config, pytest_args: list[str],
     done = subprocess.run(
         [str(interpreter), "-m", "plumb.adapters.python", str(run_file), str(manifest_path)],
         cwd=config.root, env={**os.environ, "PYTHONPATH": _subprocess_path(config, say)},
-        text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        encoding="utf-8", errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if done.returncode != 0:
         print(done.stdout[-3000:], file=sys.stderr)
         raise LaunchFailed(
@@ -157,7 +157,7 @@ def _cited_java(config: Config, report: Callable[[str], None] | None) -> list[st
     done = subprocess.run(
         [shutil.which("java") or "java", "-cp", classpath, "org.plumbspec.PlumbRunner",
          str(tests_root), str(work / "manifest.json"), str(work / RUN_FILE)],
-        cwd=config.root, capture_output=True, text=True, timeout=SUITE_TIMEOUT)
+        cwd=config.root, capture_output=True, encoding="utf-8", errors="replace", timeout=SUITE_TIMEOUT)
     if done.returncode != 0:
         print((done.stdout + done.stderr)[-3000:], file=sys.stderr)
         raise LaunchFailed(
@@ -174,7 +174,7 @@ def _cited_dotnet(config: Config, report: Callable[[str], None] | None) -> list[
     done = subprocess.run(
         [shutil.which("dotnet") or "dotnet", collector, "cited", str(built),
          str(work / "cited.txt")],
-        cwd=config.root, capture_output=True, text=True, timeout=SUITE_TIMEOUT)
+        cwd=config.root, capture_output=True, encoding="utf-8", errors="replace", timeout=SUITE_TIMEOUT)
     if done.returncode != 0:
         print((done.stdout + done.stderr)[-3000:], file=sys.stderr)
         raise LaunchFailed(
@@ -282,7 +282,7 @@ def _python(config: Config, pytest_args: list[str], *, mutation: bool,
     child = subprocess.Popen(
         [str(interpreter), "-m", "plumb.adapters.python", str(run_file), str(manifest_path)],
         cwd=config.root, env={**os.environ, "PYTHONPATH": _subprocess_path(config, say)},
-        text=True, bufsize=1, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        encoding="utf-8", errors="replace", bufsize=1, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     with child:
         try:
             for line in child.stdout or ():
@@ -1319,8 +1319,8 @@ def _duration(seconds: float) -> str:
 def _process_tree(root: int) -> list[int]:
     """Every process under ``root`` right now, deepest last. Empty where the table cannot be read."""
     try:
-        table = subprocess.run(["ps", "-eo", "pid=,ppid="], capture_output=True, text=True,
-                               timeout=10).stdout.splitlines()
+        table = subprocess.run(["ps", "-eo", "pid=,ppid="], capture_output=True, encoding="utf-8",
+                               errors="replace", timeout=10).stdout.splitlines()
     except (OSError, subprocess.SubprocessError, KeyboardInterrupt):
         # A second Ctrl-C while the tree is being read must not abandon the stop: the runner alone
         # is still better than nothing, and the caller signals the one it was given regardless.
@@ -1420,7 +1420,7 @@ def _run(java: str, args: list[str], *, cwd: Path, say, what: str, stream: bool 
     # `stream` still means "let it through as it happens", but onto stderr — never stdout, which
     # is the channel the board is emitted on.
     stop, watcher = _heartbeat(what, say, progress, unit)
-    child = subprocess.Popen([java, *args], cwd=cwd, text=True,
+    child = subprocess.Popen([java, *args], cwd=cwd, encoding="utf-8", errors="replace",
                              stdout=sys.stderr if stream else subprocess.PIPE,
                              stderr=None if stream else subprocess.PIPE)
     try:
@@ -1558,7 +1558,8 @@ def _dotnet(config: Config, *, report: Callable[[str], None] | None,
     if variables:
         planned = subprocess.run(
             [dotnet, collector, "plan", str(built.parent), built.name, str(run_file),
-             str(work / "plan.tsv")], capture_output=True, text=True, timeout=SUITE_TIMEOUT)
+             str(work / "plan.tsv")], capture_output=True, encoding="utf-8", errors="replace",
+            timeout=SUITE_TIMEOUT)
         if planned.returncode != 0 or not (work / "plan.tsv").is_file():
             # An instrument failure costs the wiring fact and never the run (`dev07-1-3-nfr2`).
             say(f"dotnet: the weave could not be declared, and the suite runs unobserved: "
@@ -2142,7 +2143,7 @@ def _signature(sums: bytes, signed: bytes) -> str:
         checked = subprocess.run(
             [gpg, "--batch", "--status-fd", "1", "--verify",
              str(Path(scratch) / "SHA256SUMS.asc"), str(Path(scratch) / "SHA256SUMS")],
-            capture_output=True, text=True)
+            capture_output=True, encoding="utf-8", errors="replace")
     # The primary key is the last field of VALIDSIG; the first is the signing subkey.
     if any(line.startswith("[GNUPG:] VALIDSIG ") and line.split()[-1] == RELEASE_KEY
            for line in checked.stdout.splitlines()):

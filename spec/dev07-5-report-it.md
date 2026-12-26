@@ -1,6 +1,6 @@
 # dev07-5 · report it
 
-**Last updated** 2026-12-26 v7
+**Last updated** 2026-12-26 v8
 
 A sub-flow of [dev07 · run plumb](dev07-run-plumb.md). Entered from the verdicts and the
 citations behind them. Exits with the board, for any tool to consume and a person to read.
@@ -199,6 +199,10 @@ flowchart TD
   * dev07-5-3-sr3 - output is written as UTF-8 where the stream's own encoding is not, and a
     character the stream still cannot carry is replaced and never raised, so a redirected stream on
     a platform whose default is a legacy code page receives the board
+  * dev07-5-3-sr4 - what is read back from a process the run started — the suite's own output, the
+    adapter's, git's — is read as UTF-8, a byte that is not is replaced and never raised, and the
+    adapter this tool starts writes UTF-8, so what the run was told is never lost to the code page
+    of the machine reading it
 
 #### Non-Functional Requirements
   * dev07-5-3-nfr1 - no shape the board can take is lost from the page a person reads — a person

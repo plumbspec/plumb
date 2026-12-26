@@ -1141,28 +1141,10 @@ def cmd_modules(args) -> int:
     return 0
 
 
-def _write_utf8() -> None:
-    """Make both output streams carry the board's characters (`dev07-5-3-sr3`).
-
-    A stream that goes to a console is already UTF-8; one redirected to a pipe or a file takes the
-    platform's legacy code page, which on Windows has no box-drawing characters, so the board's own
-    heading ended the run in a traceback and a person who redirected it got no board. Switched here,
-    once, for every command that writes — and with `replace`, so a character even UTF-8 cannot carry
-    (a lone surrogate in a file name) costs a `?` and never the run. A stream with no `reconfigure`
-    (a test's capture, an embedding host's own) is left as it is.
-    """
-    for stream in (sys.stdout, sys.stderr):
-        reconfigure = getattr(stream, "reconfigure", None)
-        if reconfigure is None:
-            continue
-        try:
-            reconfigure(encoding="utf-8", errors="replace")
-        except (ValueError, OSError):
-            pass
-
-
 def main(argv=None) -> int:
-    _write_utf8()
+    from plumb.streams import write_utf8
+
+    write_utf8()
     args = build_parser().parse_args(argv)
     return args.func(args)
 

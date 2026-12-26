@@ -22,9 +22,13 @@ from plumb.adapters.python import archetypes
 from plumb.adapters.python.adapter import SuiteAborted, cited, collect
 from plumb.adapters.python.mutation import OptIn
 from plumb.adapters.python.surface import ProductionSurface
+from plumb.streams import write_utf8
 
 
 def main(argv: list[str] | None = None) -> int:
+    # The launcher reads this process's output back as UTF-8 (`dev07-5-3-sr4`), so it writes it so —
+    # on Windows a pipe is otherwise the legacy code page and what the suite said is lost to it.
+    write_utf8()
     args = list(argv if argv is not None else sys.argv[1:])
     if len(args) < 2:
         print("usage: python -m plumb.adapters.python <run-file> <manifest-out>", file=sys.stderr)

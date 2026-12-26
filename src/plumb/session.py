@@ -282,7 +282,7 @@ def dirty(project: Path, repos, ignoring=()) -> list[str]:
             continue
         try:
             said = subprocess.run(["git", "-C", str(where), "status", "--porcelain"],
-                                  capture_output=True, text=True, timeout=30)
+                                  capture_output=True, encoding="utf-8", errors="replace", timeout=30)
         except (OSError, subprocess.SubprocessError):
             continue
         if said.returncode != 0:

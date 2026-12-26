@@ -101,7 +101,7 @@ def _board(project: Path, build: Path) -> dict:
     # From the project, so its `global.json` picks the SDK: a build under one SDK and a `dotnet
     # test` under another is a run VSTest cannot start.
     built = subprocess.run(["dotnet", "build", str(build)], cwd=project,
-                           capture_output=True, text=True, timeout=600, env=_environment())
+                           capture_output=True, encoding="utf-8", errors="replace", timeout=600, env=_environment())
     assert built.returncode == 0, built.stdout[-3000:]
 
     sys.path.insert(0, str(REPO / "src"))
@@ -112,7 +112,7 @@ def _board(project: Path, build: Path) -> dict:
     # launcher in-process would hang with it and report nothing.
     done = subprocess.run(
         [sys.executable, "-m", "plumb.cli", "board", "--json", "--tests", "--project", str(project)],
-        capture_output=True, text=True, cwd=REPO, timeout=900, env=_environment())
+        capture_output=True, encoding="utf-8", errors="replace", cwd=REPO, timeout=900, env=_environment())
     # Each run has a directory of its own, so there is no stale manifest to clear beforehand, and
     # the one that matters is the last run's (`dev07-3-2-sr3`).
     ran = _latest(Config.find(project))
@@ -347,7 +347,7 @@ def _descendants(root_pid: int) -> dict[int, str]:
     """Every process under `root_pid` right now, by pid, with its command line."""
     table = {}
     for line in subprocess.run(["ps", "-eo", "pid=,ppid=,args="], capture_output=True,
-                               text=True).stdout.splitlines():
+                               encoding="utf-8", errors="replace").stdout.splitlines():
         parts = line.split(None, 2)
         if len(parts) == 3:
             table[int(parts[0])] = (int(parts[1]), parts[2])
@@ -385,7 +385,7 @@ def test_an_interrupted_run_leaves_no_process_of_its_own_running(tmp_path):
 
     run = subprocess.Popen(
         [sys.executable, "-m", "plumb.cli", "board", "--project", str(tmp_path)],
-        cwd=REPO, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        cwd=REPO, encoding="utf-8", errors="replace", stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         start_new_session=True, env={**_environment(), "XDG_CACHE_HOME": str(tmp_path / "cache")})
     threading.Thread(target=lambda: list(run.stderr), daemon=True).start()
     started: dict[int, str] = {}
@@ -438,7 +438,7 @@ def test_an_assembly_pattern_that_names_one_assembly_and_matched_none_says_what_
     shutil.copy(DOTNET / "global.json", tmp_path / "global.json")
 
     done = subprocess.run([sys.executable, "-m", "plumb.cli", "board", "--project", str(tmp_path)],
-                          capture_output=True, text=True, cwd=REPO, timeout=900,
+                          capture_output=True, encoding="utf-8", errors="replace", cwd=REPO, timeout=900,
                           env={**_environment(), "XDG_CACHE_HOME": str(tmp_path / "cache")})
 
     assert done.returncode == 0, done.stderr[-2000:]
@@ -509,7 +509,7 @@ def the_sample_is_built():
         pytest.skip("no dotnet on PATH")
     if not (SAMPLE_OUTPUT / "Tests.deps.json").is_file():
         built = subprocess.run(["dotnet", "build", str(DOTNET / "sample" / "Tests")], cwd=DOTNET,
-                               capture_output=True, text=True, timeout=600, env=_environment())
+                               capture_output=True, encoding="utf-8", errors="replace", timeout=600, env=_environment())
         assert built.returncode == 0, built.stdout[-3000:]
 
 

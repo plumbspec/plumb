@@ -14,6 +14,8 @@ recurse without bound.
 """
 
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -321,6 +323,40 @@ FOREIGN_MANIFEST = """{
        "result": "passed", "grounding": "ungrounded", "ref": null}]}
   }
 }"""
+
+
+SAYS_MORE_THAN_ASCII = '''
+import pytest
+
+@pytest.mark.proves("APP-1", depth="unit")
+def test_one():
+    from {pkg}.core import double
+    assert double(2) == 5, "na\u00efve \u2550\u2550 \u2014 wrong"
+'''
+
+
+@pytest.mark.proves("dev07-5-3", depth="wiring")
+def test_what_a_child_says_is_not_lost_to_the_code_page_of_the_machine_reading_it(tmp_path):
+    """`dev07-5-3-sr4`. The adapter is a process of its own and its output is read back by the launcher
+    as text. On Windows that text was decoded in cp1252 on a reader thread, so a byte it does not hold
+    (the last byte of a box-drawing character) raised there, outside the run, and what the run had
+    been told was lost with a warning. A locale that holds only ASCII is the same shape on any
+    platform, so it stands for the code page here: the run must end 0, raise nothing on a thread,
+    and relay the words the suite said."""
+    root = project(tmp_path, SAYS_MORE_THAN_ASCII, config=DECLARES_SURFACE)
+    repo = Path(__file__).resolve().parent.parent
+    narrow = {**os.environ, "LC_ALL": "C", "LANG": "C", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0",
+              "PYTHONPATH": os.pathsep.join([str(repo / "src"), str(repo.parent / "goldspec" / "src")]),
+              "XDG_CACHE_HOME": str(tmp_path / "cache")}
+    narrow.pop("PYTHONIOENCODING", None)
+
+    done = subprocess.run([sys.executable, "-m", "plumb.cli", "board", "--json", "--project", root],
+                          capture_output=True, cwd=root, env=narrow, timeout=300)
+    said = done.stderr.decode("utf-8", errors="replace")
+
+    assert done.returncode == 0, said[-1500:]
+    assert "UnicodeDecodeError" not in said and "Exception in thread" not in said, said[-1500:]
+    assert "na\u00efve \u2550\u2550 \u2014 wrong" in said, "the suite's own words did not arrive:\n" + said[-1500:]
 
 
 @pytest.mark.proves("dev07-5-3", depth="wiring")
