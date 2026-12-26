@@ -1311,3 +1311,23 @@ def test_a_run_with_no_destination_for_the_series_sends_nothing_and_says_so(
     assert "not a fault" in said
     _, owed = unsent(store)
     assert owed, "what was not sent is still owed, and not marked as if it had been"
+
+
+UNWRITTEN = '''
+import pytest
+
+@pytest.mark.proves("APP-1", depth="unit")
+def test_not_written_yet():
+    pass
+'''
+
+
+@pytest.mark.proves("dev05", depth="wiring")
+def test_an_annotated_test_with_an_empty_body_shows_on_the_board(monkeypatch, capsys, tmp_path):
+    """`dev05-ur3`. The annotation is written before the test is, so the board has to show a story
+    whose only citing test does nothing — as a story with a derived standing, not as one that is
+    missing. It is unproven, and that is the point: the work is aimed at something."""
+    payload = board_from(monkeypatch, capsys, project(tmp_path, UNWRITTEN, config=DECLARES_SURFACE))
+
+    assert "APP-1" in payload["stories"], "cited, so present — whatever the body does"
+    assert payload["stories"]["APP-1"]["status"] == UNPROVEN, "and derived, not granted"
