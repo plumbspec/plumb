@@ -1,6 +1,6 @@
 # dev00-1 · bring plumb to a project
 
-**Last updated** 2026-12-11 v17
+**Last updated** 2026-12-26 v18
 
 What a team does to get plumb, point it at their project, and keep the install accounted for —
 without ever reading plumb's repository. Exits to [A developer's workflow](developer-day.md),
@@ -60,8 +60,6 @@ flowchart TD
 #### User Requirements
   * dev00-1-1-ur01 - installing runs from a built artifact, and never requires reading, cloning or
     reaching plumb's source
-  * dev00-1-1-ur02 - one release carries every adapter it supports, inside the artifact or published
-    beside it under the artifact's own checksums and signature
   * dev00-1-1-ur08 - an adopter installs nothing beyond the tool's own runtime and what their
     project already builds with; an adapter for another language asks nothing of them
   * dev00-1-1-ur03 - which verification ran is said; one is skipped only when the adopter asks for that
@@ -94,8 +92,6 @@ flowchart TD
     channel promises, rather than as not built
   * dev00-1-1-sr8 - each adapter declares its maturity and what it does not observe yet, and the
     board, read by a person or as JSON, carries both for every run that adapter made
-  * dev00-1-1-sr9 - an adapter is published for a platform only after its suite has passed on that
-    platform, so a platform is never shipped on the evidence of another
 
 #### Non-Functional Requirements
   * dev00-1-1-nfr1 - the checksum runs always and the signature runs when it can; silence about not
