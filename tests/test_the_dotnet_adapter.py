@@ -379,7 +379,8 @@ def test_an_interrupted_run_leaves_no_process_of_its_own_running(tmp_path):
     tests_dll = DOTNET / "sample" / "Tests" / "bin" / "Debug" / "net6.0" / "Tests.dll"
     assert tests_dll.is_file(), "the sample is built by the `board` fixture's own build"
     (tmp_path / "plumb.toml").write_text(
-        f'adapter = "dotnet"\nproduction = ["App"]\n[dotnet]\ntests = "{tests_dll}"\n')
+        'adapter = "dotnet"\nproduction = ["App"]\n[dotnet]\n'
+        f"tests = '{tests_dll.as_posix()}'\n")
     shutil.copy(DOTNET / "global.json", tmp_path / "global.json")
 
     run = subprocess.Popen(
@@ -433,7 +434,7 @@ def test_an_assembly_pattern_that_names_one_assembly_and_matched_none_says_what_
     assert tests_dll.is_file(), "the sample is built by the `board` fixture's own build"
     (tmp_path / "plumb.toml").write_text(
         'adapter = "dotnet"\nproduction = ["Ap", "Zz*"]\n'
-        f'[dotnet]\ntests = "{tests_dll}"\n')
+        f"[dotnet]\ntests = '{tests_dll.as_posix()}'\n")
     shutil.copy(DOTNET / "global.json", tmp_path / "global.json")
 
     done = subprocess.run([sys.executable, "-m", "plumb.cli", "board", "--project", str(tmp_path)],
@@ -715,17 +716,27 @@ def test_a_machine_that_can_load_what_the_engine_needs_is_given_nothing_more(mon
 
 
 @needs_built_sample
+@pytest.mark.skipif(sys.platform != "linux", reason="libxml2 is what the Linux engine links and "
+                    "some Linux machines lack (`dev07-1-3-sr17`); Windows has no equivalent")
 @pytest.mark.proves("dev07-1-3", depth="unit")
 def test_what_the_engine_needs_is_read_from_the_engine_itself(tmp_path):
     """Read from the engine the project restored, not from a table of versions: a later release
-    that needs something else is read the same way. What is not a library reads as needing
-    nothing, so the check never stands between a run and its suite."""
+    that needs something else is read the same way."""
     sys.path.insert(0, str(REPO / "src"))
     from plumb.launch import _engine, _engine_platform, _needed
 
     root = _built_sample(tmp_path)
     engine = _engine(root / "sample/Tests/bin/Debug/net6.0/Tests.dll", _engine_platform())
     assert "libxml2.so.2" in _needed(engine), _needed(engine)
+
+
+@pytest.mark.proves("dev07-1-3", depth="unit")
+def test_what_is_not_a_library_reads_as_needing_nothing(tmp_path):
+    """So the check never stands between a run and its suite — on any platform, and for the engine
+    itself where nothing of it is needed from the system."""
+    sys.path.insert(0, str(REPO / "src"))
+    from plumb.launch import _needed
+
     (tmp_path / "not-elf").write_text("plain text")
     assert _needed(tmp_path / "not-elf") == [] and _needed(tmp_path / "absent") == []
 
