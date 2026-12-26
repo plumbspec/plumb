@@ -1331,3 +1331,22 @@ def test_an_annotated_test_with_an_empty_body_shows_on_the_board(monkeypatch, ca
 
     assert "APP-1" in payload["stories"], "cited, so present — whatever the body does"
     assert payload["stories"]["APP-1"]["status"] == UNPROVEN, "and derived, not granted"
+
+
+@pytest.mark.proves("dev08", depth="wiring")
+def test_an_annotation_alone_is_enough_to_begin(monkeypatch, capsys, tmp_path):
+    """`dev08-nfr1`. A project that has written no config at all is not refused, not failed and not
+    left to guess: `plumb board` runs, the cited story is on it, the citation is counted, and the
+    run writes nothing into the project. Configuring is what deepens the answer, never what
+    admits the project to one."""
+    root = Path(project(tmp_path, CITES_PASSING))
+    before = sorted(p.relative_to(root) for p in root.rglob("*") if "__pycache__" not in p.parts)
+    assert not (root / "plumb.toml").exists(), "nothing configured"
+
+    payload = board_from(monkeypatch, capsys, str(root))      # exit 0 is asserted in there
+
+    assert payload["stories"]["APP-1"]["achieved"] == ["unit"], "the annotation alone was read"
+    assert not (root / "plumb.toml").exists(), "and the run did not write a config for it"
+    after = sorted(p.relative_to(root) for p in root.rglob("*")
+                   if "__pycache__" not in p.parts and ".pytest_cache" not in p.parts)
+    assert after == before, "or anything else"

@@ -1,6 +1,6 @@
 # A developer's workflow
 
-**Last updated** 2026-10-26 v12
+**Last updated** 2026-12-26 v13
 
 What a developer does, from picking up work to closing it. This is the corpus's main flow: every
 other chapter expands one of its steps, and its file name says which. This is framed as an agile
@@ -349,7 +349,6 @@ Where the story's words and the code's names differ, the work goes through
 | dev08-inf2 | Out | `config` | yes | authored |
 
 #### User Requirements
-  * dev08-ur1 - the board names what to correct
 
 #### System Requirements
 
