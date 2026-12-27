@@ -370,17 +370,34 @@ def _process_table() -> dict[int, tuple[int, str]]:
             for row in rows}
 
 
-def _descendants(root_pid: int) -> dict[int, str]:
-    """Every process under `root_pid` right now, by pid, with its command line."""
+def _runner_family(launcher_pid: int) -> dict[int, str]:
+    """The `dotnet test` the launcher started and everything under it, by pid with command line; empty
+    until it is there.
+
+    The claim a run makes is about its own processes: the runner, and what the runner started. A
+    toolchain helper that an earlier step left under the launcher and that outlives its step by design
+    (the linker's telemetry process, a compiler server) is not the suite's, so it is not asked of.
+    """
     table = _process_table()
-    found, pending = {}, [root_pid]
+    below, pending = {}, [launcher_pid]
     while pending:
         parent = pending.pop()
         for pid, (ppid, args) in table.items():
-            if ppid == parent and pid not in found:
-                found[pid] = args
+            if ppid == parent and pid not in below:
+                below[pid] = (ppid, args)
                 pending.append(pid)
-    return found
+    runners = [pid for pid, (ppid, args) in below.items()
+               if " test " in args and not (ppid in below and " test " in below[ppid][1])]
+    if not runners:
+        return {}
+    family, pending = {runners[0]: below[runners[0]][1]}, [runners[0]]
+    while pending:
+        parent = pending.pop()
+        for pid, (ppid, args) in below.items():
+            if ppid == parent and pid not in family:
+                family[pid] = args
+                pending.append(pid)
+    return family
 
 
 def _freeze(pid: int) -> None:
@@ -415,6 +432,7 @@ def _is_the_test_host(args: str) -> bool:
 
 
 @needs_dotnet
+@pytest.mark.usefixtures("the_sample_is_built")        # defined further down; named, so it is found
 @pytest.mark.proves("dev07-1-3", depth="component")
 def test_an_interrupted_run_leaves_no_process_of_its_own_running(tmp_path):
     """`dotnet test` starts the VSTest console, which starts the test host, and an interrupt killed
@@ -429,7 +447,7 @@ def test_an_interrupted_run_leaves_no_process_of_its_own_running(tmp_path):
     import threading
 
     tests_dll = DOTNET / "sample" / "Tests" / "bin" / "Debug" / "net6.0" / "Tests.dll"
-    assert tests_dll.is_file(), "the sample is built by the `board` fixture's own build"
+    assert tests_dll.is_file(), "the sample is built by the `the_sample_is_built` fixture"
     (tmp_path / "plumb.toml").write_text(
         'adapter = "dotnet"\nproduction = ["App"]\n[dotnet]\n'
         f"tests = '{tests_dll.as_posix()}'\n")
@@ -450,9 +468,9 @@ def test_an_interrupted_run_leaves_no_process_of_its_own_running(tmp_path):
     try:
         deadline = time.time() + 120
         while time.time() < deadline and run.poll() is None:
-            now = _descendants(run.pid)
+            now = _runner_family(run.pid)
             host = [pid for pid, args in now.items() if _is_the_test_host(args)]
-            if host and any(" test " in args for args in now.values()):
+            if host:
                 started = now
                 _freeze(host[0])
                 break
@@ -468,7 +486,8 @@ def test_an_interrupted_run_leaves_no_process_of_its_own_running(tmp_path):
         alive = {pid: table[pid][1] for pid in started if pid in table}
 
         assert not alive, ("the run was interrupted and these were left running: "
-                           + "; ".join(f"{pid} {args[:70]}" for pid, args in alive.items()))
+                           + "; ".join(f"{pid} (parent {table[pid][0]}) {args[:70]}"
+                                       for pid, args in alive.items()))
     finally:
         for pid in started:
             try:
