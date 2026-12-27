@@ -2,6 +2,33 @@
 
 What each release gives you, and what to change to take it.
 
+## 0.12.1 — an interrupted run ends everything it started, however its processes are related
+
+An interrupted run now stops every process it started on Windows as well as elsewhere. 0.12.0 was
+tagged and never published, because the Windows suite failed on the race this release closes, so
+this release carries it: read its entry below as well, and 0.11.0's under it.
+
+**An interrupted run leaves nothing behind.**
+
+- **The run's processes are stopped as a family, not as a tree read after the interrupt.** Ctrl-C
+  reaches every process the terminal has, so `dotnet test` could already be leaving when Plumb read
+  the process tree to stop it, and the test host it had started was then nobody's child and was not
+  found. It went on running tests against the build the next board would read. It was found on a
+  Windows run that failed once and passed once on the same code.
+- **On Windows each suite and mutation process Plumb starts is put in a job object.** Everything it
+  goes on to start is in the job whoever its parent has since become, and the job is ended whole. It
+  is set to end with Plumb, so a `plumb board` that is killed, and not only interrupted, leaves no
+  test host either. Where a job cannot be had, Plumb stops the tree as it did before.
+- **Elsewhere each is started in a session of its own and stopped as a group.** A process that left
+  the group and is still somebody's descendant is stopped too. The one thing you may notice: the
+  terminal's Ctrl-C now reaches Plumb and not the suite directly, and Plumb stops the suite, a moment
+  later. A wrapper that sent its own signal to the suite's processes meets them stopped by Plumb.
+- **What is not stopped.** A helper the toolchain starts and leaves running by design is the
+  toolchain's, not the run's: the MSVC linker's telemetry process (`vctip.exe`), the MSBuild
+  node-reuse server and the compiler server. They are reused by the next build, or end by themselves.
+
+**What to change.** Nothing.
+
 ## 0.12.0 — every adapter says where it has got to, and Plumb runs on Windows
 
 A long run now tells you how far it has got on all three adapters, not only Java. What a Windows
