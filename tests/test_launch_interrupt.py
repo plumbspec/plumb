@@ -6,6 +6,7 @@ working tree, and the next board began on it without a word. Found by an adopter
 went red mid-run, then again after the interrupt.
 """
 
+import os
 import subprocess
 import sys
 import time
@@ -350,3 +351,49 @@ def test_an_interrupted_mutation_pass_does_not_orphan_the_pytest_it_was_running(
     finally:
         if run.poll() is None:
             run.kill()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the job object is how Windows follows a family; elsewhere the tree is read")
+@pytest.mark.proves("dev07-1-3", depth="component")
+def test_a_process_whose_parent_has_already_gone_is_still_stopped_with_the_run(tmp_path):
+    """An interrupt reaches every process on the console, so `dotnet test` can be gone before the
+    launcher reads the tree to stop it, and the test host it started is then nobody's child: the run
+    that was interrupted left it running, on one run in several.
+
+    The runner here starts a process and leaves at once, which is that order made certain.
+    """
+    pid_file = tmp_path / "grandchild.pid"
+    code = ("import subprocess, sys\n"
+            "g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+            f"open({str(pid_file)!r}, 'w').write(str(g.pid))\n")
+    runner = launch._spawn([sys.executable, "-c", code])
+    runner.wait(timeout=60)
+    deadline = time.time() + 30
+    while time.time() < deadline and not (pid_file.is_file() and pid_file.read_text()):
+        time.sleep(0.1)
+    grandchild = int(pid_file.read_text())
+
+    def running() -> bool:
+        listed = subprocess.run(["tasklist", "/FI", f"PID eq {grandchild}", "/NH"], capture_output=True,
+                                encoding="utf-8", errors="replace").stdout
+        return str(grandchild) in listed
+
+    try:
+        assert running(), "the premise: the process outlived the one that started it"
+        launch._stop_tree(runner)
+        deadline = time.time() + 10
+        while time.time() < deadline and running():
+            time.sleep(0.2)
+        assert not running(), "the process started by the runner was left running"
+    finally:
+        subprocess.run(["taskkill", "/F", "/PID", str(grandchild)], capture_output=True)
+
+
+@pytest.mark.proves("dev07-1-3", depth="unit")
+def test_a_spawned_child_is_an_ordinary_child_off_windows(tmp_path):
+    """`_spawn` is `subprocess.Popen` wherever there is no job object to add, so the paths that were
+    already stopping the tree by reading it are untouched."""
+    child = launch._spawn([sys.executable, "-c", "pass"])
+    child.wait(timeout=30)
+    assert child.returncode == 0
+    assert (os.name == "nt") == hasattr(child, "_plumb_job")

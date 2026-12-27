@@ -279,7 +279,7 @@ def _python(config: Config, pytest_args: list[str], *, mutation: bool,
     # no `fileno` to give, and the run dies in `subprocess` rather than saying anything. Relaying
     # costs one loop and works for both, and it is read line by line so the suite's progress still
     # arrives while it runs rather than in one block at the end.
-    child = subprocess.Popen(
+    child = _spawn(
         [str(interpreter), "-m", "plumb.adapters.python", str(run_file), str(manifest_path)],
         cwd=config.root, env={**os.environ, "PYTHONPATH": _subprocess_path(config, say)},
         encoding="utf-8", errors="replace", bufsize=1, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -596,7 +596,7 @@ def _java(config: Config, *, mutation: bool, report: Callable[[str], None] | Non
     stop, watcher = _heartbeat("suite", say, progress)
     suite = None
     try:
-        suite = subprocess.Popen(command, cwd=config.root, stdout=out, stderr=subprocess.STDOUT)
+        suite = _spawn(command, cwd=config.root, stdout=out, stderr=subprocess.STDOUT)
         suite.wait(timeout=SUITE_TIMEOUT)
     except KeyboardInterrupt:
         # The user stopped the run. The JVM is ours to take down, and the source it may have
@@ -1339,6 +1339,88 @@ def _process_tree(root: int) -> list[int]:
     return found
 
 
+def _spawn(*args, **kwargs) -> subprocess.Popen:
+    """`subprocess.Popen`, except that on Windows what the child goes on to start is kept track of.
+
+    Windows keeps no link from a process to its descendants once its parent has gone, and an
+    interrupt takes the parent first: Ctrl-C and Ctrl-Break reach every process on the console, so
+    `dotnet test` can already be leaving when the launcher reads the tree to stop it, and the test
+    host it started is then nobody's child and is not found. A job object is how Windows follows a
+    family across that: everything started under a process in the job is in the job, whoever its
+    parent has since become, and the job can be ended whole (`_stop_tree`). It is also set to end
+    with this process, so a launcher that is killed leaves nothing behind either.
+    """
+    child = subprocess.Popen(*args, **kwargs)
+    if os.name == "nt":
+        child._plumb_job = _job_holding(child.pid)
+    return child
+
+
+def _job_holding(pid: int):
+    """A job object, set to end its processes when closed, with `pid` in it; None if it cannot be had.
+
+    Not having one is not a reason to refuse a run — a launcher already inside a job that does not
+    nest (Windows 7) is the one case — so `_stop_tree` goes on to the tree read it always did.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_longlong), ("PerJobUserTimeLimit", ctypes.c_longlong),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class Counters(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_ulonglong) for name in (
+            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", Counters),
+                    ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    kill_on_close, extended_limits = 0x2000, 9
+    set_quota, terminate = 0x0100, 0x0001            # PROCESS_SET_QUOTA, PROCESS_TERMINATE
+    job = kernel.CreateJobObjectW(None, None)
+    if not job:
+        return None
+    info = Extended()
+    info.BasicLimitInformation.LimitFlags = kill_on_close
+    process = kernel.OpenProcess(set_quota | terminate, False, pid)
+    if (not process or not kernel.SetInformationJobObject(job, extended_limits, ctypes.byref(info),
+                                                          ctypes.sizeof(info))
+            or not kernel.AssignProcessToJobObject(job, process)):
+        if process:
+            kernel.CloseHandle(process)
+        kernel.CloseHandle(job)
+        return None
+    kernel.CloseHandle(process)
+    return job
+
+
+def _end_job(child: subprocess.Popen) -> None:
+    """End every process in the child's job, however far from it they have since been re-parented."""
+    job = getattr(child, "_plumb_job", None)
+    if job:
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        kernel.TerminateJobObject(job, 1)
+
+
 def _stop_tree(child: subprocess.Popen) -> None:
     """Stop ``child`` and everything it started (`dev07-1-3-ur12`).
 
@@ -1353,6 +1435,9 @@ def _stop_tree(child: subprocess.Popen) -> None:
     import time
 
     if os.name == "nt":
+        _end_job(child)
+        # Still asked of `taskkill`, for a child that is in no job (`_job_holding` said so) and for a
+        # family that has not been through `_spawn`.
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(child.pid)], capture_output=True)
         return
     family = [child.pid, *_process_tree(child.pid)]
@@ -1385,7 +1470,7 @@ def _alive(pid: int) -> bool:
 
 def _run_tree(command: list[str], *, cwd: Path, stdout, timeout: float) -> int:
     """`subprocess.run`, except that what it stops on an interrupt or a timeout is the whole tree."""
-    child = subprocess.Popen(command, cwd=cwd, stdout=stdout, stderr=subprocess.STDOUT)
+    child = _spawn(command, cwd=cwd, stdout=stdout, stderr=subprocess.STDOUT)
     try:
         return child.wait(timeout=timeout)
     except BaseException:
@@ -1420,7 +1505,7 @@ def _run(java: str, args: list[str], *, cwd: Path, say, what: str, stream: bool 
     # `stream` still means "let it through as it happens", but onto stderr — never stdout, which
     # is the channel the board is emitted on.
     stop, watcher = _heartbeat(what, say, progress, unit)
-    child = subprocess.Popen([java, *args], cwd=cwd, encoding="utf-8", errors="replace",
+    child = _spawn([java, *args], cwd=cwd, encoding="utf-8", errors="replace",
                              stdout=sys.stderr if stream else subprocess.PIPE,
                              stderr=None if stream else subprocess.PIPE)
     try:
