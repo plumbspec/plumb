@@ -1340,19 +1340,27 @@ def _process_tree(root: int) -> list[int]:
 
 
 def _spawn(*args, **kwargs) -> subprocess.Popen:
-    """`subprocess.Popen`, except that on Windows what the child goes on to start is kept track of.
+    """`subprocess.Popen`, except that what the child goes on to start is kept track of.
 
-    Windows keeps no link from a process to its descendants once its parent has gone, and an
-    interrupt takes the parent first: Ctrl-C and Ctrl-Break reach every process on the console, so
-    `dotnet test` can already be leaving when the launcher reads the tree to stop it, and the test
-    host it started is then nobody's child and is not found. A job object is how Windows follows a
-    family across that: everything started under a process in the job is in the job, whoever its
-    parent has since become, and the job can be ended whole (`_stop_tree`). It is also set to end
-    with this process, so a launcher that is killed leaves nothing behind either.
+    A process's link to its parent does not outlast the parent, and an interrupt takes the parent
+    first: Ctrl-C reaches every process of the terminal's foreground group, so `dotnet test` can
+    already be leaving when the launcher reads the tree to stop it, and the test host it started is
+    then nobody's child and is not found. What survives that is a container the family is put in at
+    the start, which the launcher can then end whole (`_stop_tree`).
+
+    Elsewhere than Windows that is a process group of its own, which the child leads and everything
+    it starts stays in whoever its parent has since become — and which, being no longer the
+    terminal's, is not sent the keyboard's interrupt: the launcher is, and stops the family itself,
+    once, instead of the family and the launcher racing each other to it. On Windows it is a job
+    object, set to end with this process, so a launcher that is killed leaves nothing behind either.
     """
+    if os.name != "nt":
+        kwargs.setdefault("start_new_session", True)
     child = subprocess.Popen(*args, **kwargs)
     if os.name == "nt":
         child._plumb_job = _job_holding(child.pid)
+    elif kwargs.get("start_new_session"):
+        child._plumb_group = child.pid
     return child
 
 
@@ -1440,8 +1448,16 @@ def _stop_tree(child: subprocess.Popen) -> None:
         # family that has not been through `_spawn`.
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(child.pid)], capture_output=True)
         return
+    group = getattr(child, "_plumb_group", None)
+    # Both: the group is whoever is still in it, and the tree is whoever left it (a test that made a
+    # session of its own) but is still somebody's descendant.
     family = [child.pid, *_process_tree(child.pid)]
     for sig, grace in ((signal.SIGTERM, 5.0), (signal.SIGKILL, 5.0)):
+        if group is not None:
+            try:
+                os.killpg(group, sig)
+            except OSError:
+                pass
         for pid in family:
             try:
                 os.kill(pid, sig)
@@ -1450,9 +1466,32 @@ def _stop_tree(child: subprocess.Popen) -> None:
         deadline = time.time() + grace
         while time.time() < deadline:
             child.poll()
-            if not any(_alive(pid) for pid in family):
+            if not any(_alive(pid) for pid in family) and not _group_alive(group):
                 return
             time.sleep(0.05)
+
+
+def _group_alive(group: int | None) -> bool:
+    """Whether any process is still in the group, a zombie not counting (nobody is left to wait on it)."""
+    if group is None:
+        return False
+    try:
+        members = [name for name in os.listdir("/proc") if name.isdigit()]
+    except OSError:
+        try:
+            os.killpg(group, 0)                  # no /proc to read: the group answers for itself
+            return True
+        except OSError:
+            return False
+    for name in members:
+        try:
+            with open(f"/proc/{name}/stat") as stat:
+                state, _parent, pgrp = stat.read().rsplit(")", 1)[1].split()[:3]
+        except (OSError, ValueError):
+            continue                             # it went between the listing and the read
+        if int(pgrp) == group and state != "Z":
+            return True
+    return False
 
 
 def _alive(pid: int) -> bool:

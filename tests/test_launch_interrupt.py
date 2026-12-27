@@ -397,3 +397,49 @@ def test_a_spawned_child_is_an_ordinary_child_off_windows(tmp_path):
     child.wait(timeout=30)
     assert child.returncode == 0
     assert (os.name == "nt") == hasattr(child, "_plumb_job")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows follows a family by job, and has its own test")
+@pytest.mark.proves("dev07-1-3", depth="component")
+def test_a_process_whose_parent_has_already_gone_is_still_stopped_with_the_run_here(tmp_path):
+    """The same order as on Windows, made certain the same way: the runner starts a process and
+    leaves at once, so by the time the launcher stops the run the process is nobody's child and a
+    tree read from the runner's pid does not find it. It is in the runner's group, which does."""
+    pid_file = tmp_path / "grandchild.pid"
+    code = ("import subprocess, sys\n"
+            "g = subprocess.Popen(['sleep', '120'])\n"
+            f"open({str(pid_file)!r}, 'w').write(str(g.pid))\n")
+    runner = launch._spawn([sys.executable, "-c", code])
+    runner.wait(timeout=60)
+    deadline = time.time() + 30
+    while time.time() < deadline and not (pid_file.is_file() and pid_file.read_text()):
+        time.sleep(0.05)
+    grandchild = int(pid_file.read_text())
+    try:
+        assert launch._alive(grandchild), "the premise: the process outlived the one that started it"
+        launch._stop_tree(runner)
+        deadline = time.time() + 10
+        while time.time() < deadline and launch._alive(grandchild):
+            time.sleep(0.05)
+        assert not launch._alive(grandchild), "the process started by the runner was left running"
+    finally:
+        try:
+            os.kill(grandchild, 9)
+        except OSError:
+            pass
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a process group is not how Windows is stopped")
+@pytest.mark.proves("dev07-1-3", depth="unit")
+def test_a_spawned_child_leads_a_group_of_its_own_and_a_keyboard_interrupt_does_not_reach_it():
+    """The child is in a group of its own, so the terminal's Ctrl-C does not reach it: the launcher is
+    the one that stops it, once, and a caller who gives its own `start_new_session` is left alone."""
+    child = launch._spawn(["sleep", "30"])
+    try:
+        assert os.getpgid(child.pid) == child.pid != os.getpgrp()
+        assert child._plumb_group == child.pid
+    finally:
+        launch._stop_tree(child)
+        child.wait(timeout=10)
+    assert not launch._group_alive(child.pid)
+    assert launch._group_alive(None) is False
