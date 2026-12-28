@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from typing import Callable
 
-from plumb import launch, runfile
+from plumb import family, launch, runfile
 from plumb.config import Config, PYTHON
 from plumb.core.manifest import Manifest
 from plumb.launch import LaunchFailed, RUN_FILE
@@ -82,7 +82,7 @@ def _python(config: Config, pytest_args: list[str], *, mutation: bool,
     # no `fileno` to give, and the run dies in `subprocess` rather than saying anything. Relaying
     # costs one loop and works for both, and it is read line by line so the suite's progress still
     # arrives while it runs rather than in one block at the end.
-    child = launch._spawn(
+    child = family.spawn(
         [str(interpreter), "-m", "plumb.adapters.python", str(run_file), str(manifest_path)],
         cwd=config.root, env={**os.environ, "PYTHONPATH": _subprocess_path(config, say)},
         encoding="utf-8", errors="replace", bufsize=1, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

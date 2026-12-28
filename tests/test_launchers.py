@@ -160,7 +160,8 @@ def test_what_belongs_to_one_language_is_not_left_in_the_shared_module():
 
 def test_what_every_language_needs_stays_where_every_language_can_reach_it():
     names = {n.name for n in _tree(SRC / "launch.py").body if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
-    assert {"_spawn", "_stop_tree", "_heartbeat", "_scratch", "produce", "cited", "LaunchFailed"} <= names
+    assert {"_heartbeat", "_scratch", "produce", "cited", "LaunchFailed"} <= names
+    assert not names & {"_spawn", "_stop_tree", "_alive", "_group_alive", "_process_tree", "_job_holding"}, "a platform's process control is in family.py"
 
 
 @pytest.mark.parametrize("name", LAUNCHER_MODULES)

@@ -13,7 +13,7 @@ import time
 
 import pytest
 
-from plumb import launch
+from plumb import family, launch
 from plumb.launchers import java as java_launcher
 from plumb.launchers import dotnet as dotnet_launcher
 from plumb.adapters.python.mutation import RESCUE
@@ -43,7 +43,7 @@ def test_an_interrupted_mutation_phase_puts_the_source_back(tmp_path, monkeypatc
     said = []
 
     children = []
-    real_popen = launch.subprocess.Popen
+    real_popen = subprocess.Popen
 
     def interrupted(*args, **kwargs):
         raise KeyboardInterrupt
@@ -55,7 +55,7 @@ def test_an_interrupted_mutation_phase_puts_the_source_back(tmp_path, monkeypatc
             children.append(child)
         return child
 
-    monkeypatch.setattr(launch.subprocess, "Popen", watching)
+    monkeypatch.setattr(subprocess, "Popen", watching)
     with pytest.raises(KeyboardInterrupt):
         java_launcher._run("sleep", ["30"], cwd=tmp_path, say=said.append, what="mutation",
                     stream=True, restore_in=work)
@@ -236,7 +236,7 @@ def test_a_run_that_outlives_its_limit_stops_what_it_started_not_just_the_runner
     grandchild = int(pidfile.read_text())
     try:
         time.sleep(0.3)
-        assert not launch._alive(grandchild), "the grandchild outlived the run that started it"
+        assert not family.alive(grandchild), "the grandchild outlived the run that started it"
     finally:
         try:
             os.kill(grandchild, 9)
@@ -368,7 +368,7 @@ def test_a_process_whose_parent_has_already_gone_is_still_stopped_with_the_run(t
     code = ("import subprocess, sys\n"
             "g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
             f"open({str(pid_file)!r}, 'w').write(str(g.pid))\n")
-    runner = launch._spawn([sys.executable, "-c", code])
+    runner = family.spawn([sys.executable, "-c", code])
     runner.wait(timeout=60)
     deadline = time.time() + 30
     while time.time() < deadline and not (pid_file.is_file() and pid_file.read_text()):
@@ -382,7 +382,7 @@ def test_a_process_whose_parent_has_already_gone_is_still_stopped_with_the_run(t
 
     try:
         assert running(), "the premise: the process outlived the one that started it"
-        launch._stop_tree(runner)
+        family.stop_tree(runner)
         deadline = time.time() + 10
         while time.time() < deadline and running():
             time.sleep(0.2)
@@ -393,9 +393,9 @@ def test_a_process_whose_parent_has_already_gone_is_still_stopped_with_the_run(t
 
 @pytest.mark.proves("dev07-1-3", depth="unit")
 def test_a_spawned_child_is_an_ordinary_child_off_windows(tmp_path):
-    """`_spawn` is `subprocess.Popen` wherever there is no job object to add, so the paths that were
+    """`family.spawn` is `subprocess.Popen` wherever there is no job object to add, so the paths that were
     already stopping the tree by reading it are untouched."""
-    child = launch._spawn([sys.executable, "-c", "pass"])
+    child = family.spawn([sys.executable, "-c", "pass"])
     child.wait(timeout=30)
     assert child.returncode == 0
     assert (os.name == "nt") == hasattr(child, "_plumb_job")
@@ -411,19 +411,19 @@ def test_a_process_whose_parent_has_already_gone_is_still_stopped_with_the_run_h
     code = ("import subprocess, sys\n"
             "g = subprocess.Popen(['sleep', '120'])\n"
             f"open({str(pid_file)!r}, 'w').write(str(g.pid))\n")
-    runner = launch._spawn([sys.executable, "-c", code])
+    runner = family.spawn([sys.executable, "-c", code])
     runner.wait(timeout=60)
     deadline = time.time() + 30
     while time.time() < deadline and not (pid_file.is_file() and pid_file.read_text()):
         time.sleep(0.05)
     grandchild = int(pid_file.read_text())
     try:
-        assert launch._alive(grandchild), "the premise: the process outlived the one that started it"
-        launch._stop_tree(runner)
+        assert family.alive(grandchild), "the premise: the process outlived the one that started it"
+        family.stop_tree(runner)
         deadline = time.time() + 10
-        while time.time() < deadline and launch._alive(grandchild):
+        while time.time() < deadline and family.alive(grandchild):
             time.sleep(0.05)
-        assert not launch._alive(grandchild), "the process started by the runner was left running"
+        assert not family.alive(grandchild), "the process started by the runner was left running"
     finally:
         try:
             os.kill(grandchild, 9)
@@ -436,12 +436,12 @@ def test_a_process_whose_parent_has_already_gone_is_still_stopped_with_the_run_h
 def test_a_spawned_child_leads_a_group_of_its_own_and_a_keyboard_interrupt_does_not_reach_it():
     """The child is in a group of its own, so the terminal's Ctrl-C does not reach it: the launcher is
     the one that stops it, once, and a caller who gives its own `start_new_session` is left alone."""
-    child = launch._spawn(["sleep", "30"])
+    child = family.spawn(["sleep", "30"])
     try:
         assert os.getpgid(child.pid) == child.pid != os.getpgrp()
         assert child._plumb_group == child.pid
     finally:
-        launch._stop_tree(child)
+        family.stop_tree(child)
         child.wait(timeout=10)
-    assert not launch._group_alive(child.pid)
-    assert launch._group_alive(None) is False
+    assert not family.group_alive(child.pid)
+    assert family.group_alive(None) is False

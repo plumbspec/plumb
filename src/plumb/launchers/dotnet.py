@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 from typing import Callable
 
-from plumb import launch, runfile
+from plumb import family, launch, runfile
 from plumb.config import Config, InvalidConfig
 from plumb.core.manifest import Manifest
 from plumb.launch import GROUNDING_LINE, LaunchFailed, NOTHING_INSTRUMENTED, PER_TEST, RUN_FILE, SUITE_TIMEOUT
@@ -39,11 +39,11 @@ def _cited_dotnet(config: Config, report: Callable[[str], None] | None) -> list[
 
 def _run_tree(command: list[str], *, cwd: Path, stdout, timeout: float) -> int:
     """`subprocess.run`, except that what it stops on an interrupt or a timeout is the whole tree."""
-    child = launch._spawn(command, cwd=cwd, stdout=stdout, stderr=subprocess.STDOUT)
+    child = family.spawn(command, cwd=cwd, stdout=stdout, stderr=subprocess.STDOUT)
     try:
         return child.wait(timeout=timeout)
     except BaseException:
-        launch._stop_tree(child)
+        family.stop_tree(child)
         child.wait()
         raise
 

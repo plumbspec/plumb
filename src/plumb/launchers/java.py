@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 from typing import Callable
 
-from plumb import launch, runfile, runs
+from plumb import family, launch, runfile, runs
 from plumb.adapters.python.mutation import RECOVERED, restore
 from plumb.config import Config, InvalidConfig
 from plumb.core.manifest import Manifest
@@ -155,7 +155,7 @@ def _java(config: Config, *, mutation: bool, report: Callable[[str], None] | Non
     stop, watcher = launch._heartbeat("suite", say, progress)
     suite = None
     try:
-        suite = launch._spawn(command, cwd=config.root, stdout=out, stderr=subprocess.STDOUT)
+        suite = family.spawn(command, cwd=config.root, stdout=out, stderr=subprocess.STDOUT)
         suite.wait(timeout=SUITE_TIMEOUT)
     except KeyboardInterrupt:
         # The user stopped the run. The JVM is ours to take down, and the source it may have
@@ -741,7 +741,7 @@ def _run(java: str, args: list[str], *, cwd: Path, say, what: str, stream: bool 
     # `stream` still means "let it through as it happens", but onto stderr — never stdout, which
     # is the channel the board is emitted on.
     stop, watcher = launch._heartbeat(what, say, progress, unit)
-    child = launch._spawn([java, *args], cwd=cwd, encoding="utf-8", errors="replace",
+    child = family.spawn([java, *args], cwd=cwd, encoding="utf-8", errors="replace",
                              stdout=sys.stderr if stream else subprocess.PIPE,
                              stderr=None if stream else subprocess.PIPE)
     try:
@@ -752,7 +752,7 @@ def _run(java: str, args: list[str], *, cwd: Path, say, what: str, stream: bool 
         # unless it is put back here — and the tree is stopped, not the JVM alone: the mutation
         # runner starts a compile and a JVM for every mutant, one level below it, and the one in
         # flight was left to init (`dev07-1-3-ur12`).
-        launch._stop_and_restore(child, restore_in, say) if restore_in is not None else launch._stop_tree(child)
+        launch._stop_and_restore(child, restore_in, say) if restore_in is not None else family.stop_tree(child)
         raise
     finally:
         stop.set()

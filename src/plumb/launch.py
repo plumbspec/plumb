@@ -18,15 +18,13 @@ launcher the same two questions. What is one language's is in its launcher.
 
 from __future__ import annotations
 
-import os
 import re
-import subprocess
 import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
-from plumb import runs
+from plumb import family, runs
 from plumb.adapters.python.mutation import RECOVERED, restore
 from plumb.config import Config
 from plumb.core.manifest import GROUNDING, Manifest, merge
@@ -382,197 +380,6 @@ def _duration(seconds: float) -> str:
     return f"{seconds // 3600}h{(seconds % 3600) // 60:02d}m"
 
 
-def _process_tree(root: int) -> list[int]:
-    """Every process under ``root`` right now, deepest last. Empty where the table cannot be read."""
-    try:
-        table = subprocess.run(["ps", "-eo", "pid=,ppid="], capture_output=True, encoding="utf-8",
-                               errors="replace", timeout=10).stdout.splitlines()
-    except (OSError, subprocess.SubprocessError, KeyboardInterrupt):
-        # A second Ctrl-C while the tree is being read must not abandon the stop: the runner alone
-        # is still better than nothing, and the caller signals the one it was given regardless.
-        return []
-    parents: dict[int, list[int]] = {}
-    for line in table:
-        pair = line.split()
-        if len(pair) == 2 and pair[0].isdigit() and pair[1].isdigit():
-            parents.setdefault(int(pair[1]), []).append(int(pair[0]))
-    found, pending = [], [root]
-    while pending:
-        for pid in parents.get(pending.pop(), []):
-            if pid not in found:
-                found.append(pid)
-                pending.append(pid)
-    return found
-
-
-def _spawn(*args, **kwargs) -> subprocess.Popen:
-    """`subprocess.Popen`, except that what the child goes on to start is kept track of.
-
-    A process's link to its parent does not outlast the parent, and an interrupt takes the parent
-    first: Ctrl-C reaches every process of the terminal's foreground group, so `dotnet test` can
-    already be leaving when the launcher reads the tree to stop it, and the test host it started is
-    then nobody's child and is not found. What survives that is a container the family is put in at
-    the start, which the launcher can then end whole (`_stop_tree`).
-
-    Elsewhere than Windows that is a process group of its own, which the child leads and everything
-    it starts stays in whoever its parent has since become — and which, being no longer the
-    terminal's, is not sent the keyboard's interrupt: the launcher is, and stops the family itself,
-    once, instead of the family and the launcher racing each other to it. On Windows it is a job
-    object, set to end with this process, so a launcher that is killed leaves nothing behind either.
-    """
-    if os.name != "nt":
-        kwargs.setdefault("start_new_session", True)
-    child = subprocess.Popen(*args, **kwargs)
-    if os.name == "nt":
-        child._plumb_job = _job_holding(child.pid)
-    elif kwargs.get("start_new_session"):
-        child._plumb_group = child.pid
-    return child
-
-
-def _job_holding(pid: int):
-    """A job object, set to end its processes when closed, with `pid` in it; None if it cannot be had.
-
-    Not having one is not a reason to refuse a run — a launcher already inside a job that does not
-    nest (Windows 7) is the one case — so `_stop_tree` goes on to the tree read it always did.
-    """
-    import ctypes
-    from ctypes import wintypes
-
-    class Basic(ctypes.Structure):
-        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_longlong), ("PerJobUserTimeLimit", ctypes.c_longlong),
-                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
-                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
-                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
-                    ("SchedulingClass", wintypes.DWORD)]
-
-    class Counters(ctypes.Structure):
-        _fields_ = [(name, ctypes.c_ulonglong) for name in (
-            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
-            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
-
-    class Extended(ctypes.Structure):
-        _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", Counters),
-                    ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
-                    ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
-
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.CreateJobObjectW.restype = wintypes.HANDLE
-    kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
-    kernel.OpenProcess.restype = wintypes.HANDLE
-    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
-    kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
-    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-
-    kill_on_close, extended_limits = 0x2000, 9
-    set_quota, terminate = 0x0100, 0x0001            # PROCESS_SET_QUOTA, PROCESS_TERMINATE
-    job = kernel.CreateJobObjectW(None, None)
-    if not job:
-        return None
-    info = Extended()
-    info.BasicLimitInformation.LimitFlags = kill_on_close
-    process = kernel.OpenProcess(set_quota | terminate, False, pid)
-    if (not process or not kernel.SetInformationJobObject(job, extended_limits, ctypes.byref(info),
-                                                          ctypes.sizeof(info))
-            or not kernel.AssignProcessToJobObject(job, process)):
-        if process:
-            kernel.CloseHandle(process)
-        kernel.CloseHandle(job)
-        return None
-    kernel.CloseHandle(process)
-    return job
-
-
-def _end_job(child: subprocess.Popen) -> None:
-    """End every process in the child's job, however far from it they have since been re-parented."""
-    job = getattr(child, "_plumb_job", None)
-    if job:
-        import ctypes
-        from ctypes import wintypes
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
-        kernel.TerminateJobObject(job, 1)
-
-
-def _stop_tree(child: subprocess.Popen) -> None:
-    """Stop ``child`` and everything it started (`dev07-1-3-ur12`).
-
-    `subprocess.run` kills the one process it started on the way out, and `dotnet test` starts the
-    VSTest console, which starts the test host: killing the first re-parents the other two to init,
-    where they go on running tests against a build the next board reads. The tree is read *before*
-    anything is signalled, because once the parent is gone the link to its children is gone with it.
-    Asked first and told after a short wait, since a test host in the middle of a test is not always
-    listening, and one that is stopped cannot hear a request at all.
-    """
-    import signal
-    import time
-
-    if os.name == "nt":
-        _end_job(child)
-        # Still asked of `taskkill`, for a child that is in no job (`_job_holding` said so) and for a
-        # family that has not been through `_spawn`.
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(child.pid)], capture_output=True)
-        return
-    group = getattr(child, "_plumb_group", None)
-    # Both: the group is whoever is still in it, and the tree is whoever left it (a test that made a
-    # session of its own) but is still somebody's descendant.
-    family = [child.pid, *_process_tree(child.pid)]
-    for sig, grace in ((signal.SIGTERM, 5.0), (signal.SIGKILL, 5.0)):
-        if group is not None:
-            try:
-                os.killpg(group, sig)
-            except OSError:
-                pass
-        for pid in family:
-            try:
-                os.kill(pid, sig)
-            except OSError:
-                pass
-        deadline = time.time() + grace
-        while time.time() < deadline:
-            child.poll()
-            if not any(_alive(pid) for pid in family) and not _group_alive(group):
-                return
-            time.sleep(0.05)
-
-
-def _group_alive(group: int | None) -> bool:
-    """Whether any process is still in the group, a zombie not counting (nobody is left to wait on it)."""
-    if group is None:
-        return False
-    try:
-        members = [name for name in os.listdir("/proc") if name.isdigit()]
-    except OSError:
-        try:
-            os.killpg(group, 0)                  # no /proc to read: the group answers for itself
-            return True
-        except OSError:
-            return False
-    for name in members:
-        try:
-            with open(f"/proc/{name}/stat") as stat:
-                state, _parent, pgrp = stat.read().rsplit(")", 1)[1].split()[:3]
-        except (OSError, ValueError):
-            continue                             # it went between the listing and the read
-        if int(pgrp) == group and state != "Z":
-            return True
-    return False
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return False
-    # A process that has exited and not yet been waited on still answers; a zombie is gone.
-    try:
-        with open(f"/proc/{pid}/stat") as stat:
-            return stat.read().rsplit(")", 1)[1].split()[0] != "Z"
-    except OSError:
-        return True
-
-
 def _stop_and_restore(child, work: Path, say: Callable[[str], None]) -> None:
     """Take a child down with everything it started, then put back whatever it had parked a
     mutant over. The child is the JVM, or the Python adapter.
@@ -586,7 +393,7 @@ def _stop_and_restore(child, work: Path, say: Callable[[str], None]) -> None:
         # The whole tree (`dev07-1-3-ur12`): a test that started a process of its own, and the pytest
         # that judges each mutant, are the child's children, and stopping only the child hands them
         # to init to run on against the source about to be put back.
-        _stop_tree(child)
+        family.stop_tree(child)
         child.wait()
     recovered = restore(work)
     if recovered is not None:
