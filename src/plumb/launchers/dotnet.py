@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 from typing import Callable
 
-from plumb import family, launch, runfile
+from plumb import family, launch, release, runfile
 from plumb.config import Config, InvalidConfig
 from plumb.core.manifest import Manifest
 from plumb.launch import GROUNDING_LINE, LaunchFailed, NOTHING_INSTRUMENTED, PER_TEST, RUN_FILE, SUITE_TIMEOUT
@@ -592,11 +592,10 @@ def _fetched_dotnet(rid: str, say: Callable[[str], None]) -> Path:
     the cache is a file that was verified; one missing is fetched again, because half a pair is as
     broken as none — the runtime loads the collector beside its runtime config, and the engine
     loads the instrumenter by the path its config names relative to itself.
-    """
-    import hashlib
-    import io
-    import zipfile
 
+    What is fetched, checked and unpacked is :mod:`plumb.release`'s; what is said when it cannot be is this
+    adapter's, because a person is told which adapter and how to put it where it is looked for.
+    """
     from plumb import __version__
 
     library, config = _instrumenter_files(rid)
@@ -606,91 +605,27 @@ def _fetched_dotnet(rid: str, say: Callable[[str], None]) -> Path:
     if all((cached / member).is_file() for member in members):
         return cached
 
-    release = f"{os.environ.get('PLUMB_BASE_URL', 'https://plumb.plumbspec.org').rstrip('/')}/{__version__}"
+    base = f"{os.environ.get('PLUMB_BASE_URL', 'https://plumb.plumbspec.org').rstrip('/')}/{__version__}"
     name = f"plumb-dotnet-{rid}.zip"
-
-    def fetch(url: str) -> bytes:
-        import urllib.error
-        import urllib.request
-
-        try:
-            with urllib.request.urlopen(url, timeout=60) as answer:
-                return answer.read()
-        except (urllib.error.URLError, OSError, TimeoutError) as unreachable:
-            raise LaunchFailed(
-                f"the .NET adapter is not unpacked for this installation yet, and {url} could not be "
-                f"fetched ({unreachable}). Download {release}/{name}, check it against "
-                f"{release}/SHA256SUMS, and unpack it into {cached}") from None
-
-    sums = fetch(f"{release}/SHA256SUMS")
-    published = {}
-    for line in sums.decode("utf-8", "replace").splitlines():
-        fields = line.split()
-        if len(fields) == 2:
-            published[fields[1].lstrip("*")] = fields[0].lower()
-    if name not in published:
-        built = sorted(n[len("plumb-dotnet-"):-len(".zip")] for n in published
+    try:
+        fetched = release.Release(release.Source(base), release.Gpg(RELEASE_KEY)).fetch(name)
+        release.unpack(fetched.data, members, cached)
+    except release.Unreachable as unreachable:
+        raise LaunchFailed(
+            f"the .NET adapter is not unpacked for this installation yet, and {unreachable}. "
+            f"Download {base}/{name}, check it against {base}/SHA256SUMS, and unpack it into {cached}") from None
+    except release.NotPublished as unbuilt:
+        built = sorted(n[len("plumb-dotnet-"):-len(".zip")] for n in unbuilt.published
                        if n.startswith("plumb-dotnet-") and n.endswith(".zip"))
         raise LaunchFailed(
             f"plumb {__version__}'s .NET adapter is not built for {rid} yet — it is built for "
-            f"{', '.join(built) or 'no platform'} (`dev00-1-1-sr6`)")
-    try:
-        signed = fetch(f"{release}/SHA256SUMS.asc")
-    except LaunchFailed:
-        signed = b""
-    signature = _signature(sums, signed)
-
-    data = fetch(f"{release}/{name}")
-    actual = hashlib.sha256(data).hexdigest()
-    if actual != published[name]:
-        raise LaunchFailed(
-            f"{name} does not match its checksum in {release}/SHA256SUMS — refused, nothing "
-            f"unpacked\n  expected {published[name]}\n  got      {actual}")
-    with zipfile.ZipFile(io.BytesIO(data)) as bundle:
-        carried = set(bundle.namelist())
-        lacking = [member for member in members if member not in carried]
-        if lacking:
-            raise LaunchFailed(f"{release}/{name} lacks {', '.join(lacking)} — refused, nothing unpacked")
-        # Written whole under names nothing looks for, then moved into place: an interrupted unpack
-        # leaves partial files the next run ignores, never a partial adapter under the trusted name.
-        for member in members:
-            target = cached / member
-            target.parent.mkdir(parents=True, exist_ok=True)
-            partial = target.with_name(f"{target.name}.{os.getpid()}.part")
-            partial.write_bytes(bundle.read(member))
-            partial.replace(target)
-    say(f"plumb: fetched {name} for {__version__} — checksum ok, {signature}")
+            f"{', '.join(built) or 'no platform'} (`dev00-1-1-sr6`)") from None
+    except release.Lacking as lacking:
+        raise LaunchFailed(f"{base}/{name} {lacking}") from None
+    except release.Refused as refused:
+        raise LaunchFailed(str(refused)) from None
+    say(f"plumb: fetched {name} for {__version__} — checksum ok, {fetched.signature}")
     return cached
-
-
-def _signature(sums: bytes, signed: bytes) -> str:
-    """The release's signature over its checksums, checked when it can be and said either way, as
-    the installer says it (`dev00-1-1-nfr1`). A signature that fails is refused; a machine that
-    cannot check one is told why, which is a different thing."""
-    import tempfile
-
-    gpg = shutil.which("gpg")
-    if gpg is None:
-        return "gpg is not installed, so the signature was not checked"
-    if not signed:
-        return "no signature published beside this release"
-    if subprocess.run([gpg, "--batch", "--list-keys", RELEASE_KEY], capture_output=True).returncode != 0:
-        raise LaunchFailed(
-            f"the release IS signed and this machine has no copy of {RELEASE_KEY} to check it "
-            f"against. That is a keyring problem here, not a problem with the release.\n"
-            f"  gpg --recv-keys {RELEASE_KEY}")
-    with tempfile.TemporaryDirectory() as scratch:
-        (Path(scratch) / "SHA256SUMS").write_bytes(sums)
-        (Path(scratch) / "SHA256SUMS.asc").write_bytes(signed)
-        checked = subprocess.run(
-            [gpg, "--batch", "--status-fd", "1", "--verify",
-             str(Path(scratch) / "SHA256SUMS.asc"), str(Path(scratch) / "SHA256SUMS")],
-            capture_output=True, encoding="utf-8", errors="replace")
-    # The primary key is the last field of VALIDSIG; the first is the signing subkey.
-    if any(line.startswith("[GNUPG:] VALIDSIG ") and line.split()[-1] == RELEASE_KEY
-           for line in checked.stdout.splitlines()):
-        return f"signature ok ({RELEASE_KEY})"
-    raise LaunchFailed(f"the signature did NOT verify against {RELEASE_KEY} — refused, nothing unpacked")
 
 
 # ---- the contract every launcher keeps (`plumb.launchers`) ---------------------------------------------
