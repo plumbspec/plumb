@@ -13,14 +13,13 @@ stayed is what a module builds on: the transport surface and the enrolment it re
 from __future__ import annotations
 
 import argparse
-import os
 import json
 import sys
 import textwrap
 from datetime import datetime, timezone
 from pathlib import Path
 
-from plumb import __version__, boardtext, statefile
+from plumb import __version__, boardtext
 from plumb.boarding import (Ask, CannotBoard, EXIT_CANNOT_BOARD, EXIT_NOTHING_OBSERVED, EXIT_OK,
                             board)
 
@@ -333,201 +332,30 @@ def cmd_init(args) -> int:
     return 0
 
 
-def _say_cursor(cursor, config) -> None:
-    """What the last session left, or both reasons there is nothing (`dev03-1`)."""
-    print(f"  cursor    {config.cursor}")
-    if cursor is None:
-        print("            none — either this is the first session, or the last one did not wrap.")
-        print("            Not reconstructed from the log: which of the two it is is not "
-              "something\n            the repository can be read to find out.")
-        return
-    print(f"  next      {cursor.get('NEXT_TASK') or '(unset)'}")
-    print(f"  ref       {cursor.get('REF') or '(unset)'}")
-    for line in textwrap.wrap(cursor.get("CONTEXT"), 76):
-        print(f"            {line}")
-
-
-def _say_history(config, project) -> None:
-    """Where a history stands, for the projects that keep one (`dev10-3`)."""
-    from plumb import session
-
-    if not config.series:
-        return
-    moved = session.volatile(config, project)
-    print(f"  history   {config.series} · {session.transitions(config, project)} "
-          f"transition(s) recorded")
-    for row in moved:
-        print(f"            {row.subject} has moved in {row.changes} runs — "
-              f"today's move is not its first")
-
-
 def cmd_session(args) -> int:
     """Open from a cursor, close by measuring against the spec (`dev03`).
 
-    Two commands and a deliberate asymmetry: opening reports everything it finds and refuses
-    nothing, because the cost of a wrong open lands on the person who can see it; closing refuses,
-    because the cost of a wrong close lands on a session that cannot (`dev10-1`).
+    Two commands and a deliberate asymmetry: opening reports everything it finds and refuses nothing, because the
+    cost of a wrong open lands on the person who can see it; closing refuses, because the cost of a wrong close
+    lands on a session that cannot (`dev10-1`). What each does is :mod:`plumb.sessions`; what each says is
+    :mod:`plumb.sessiontext`.
     """
-    from plumb import session
-    from plumb.config import Config, InvalidConfig
-    from plumb.core.gate import PROVEN
-    from plumb.launch import LaunchFailed
+    from plumb import sessions, sessiontext
 
-    project = Path(args.project)
     try:
-        config = Config.find(project)
-    except InvalidConfig as bad:
-        print(f"{bad}", file=sys.stderr)
+        place = sessions.look(Path(args.project))
+        if args.command == "start":
+            print(sessiontext.cursor(place), end="")
+            print(sessiontext.started(sessions.start(place)), end="")
+            return EXIT_OK
+        done = sessions.wrap_up(place, next_task=args.next_task, ref=args.ref, context=args.context)
+    except sessions.CannotSession as cannot:
+        print(f"{cannot}", file=sys.stderr)
         return EXIT_CANNOT_BOARD
-
-    cursor_path = project / config.cursor
-    reading_path = session.reading_path(project)
-    cursor = session.read_cursor(cursor_path)
-
-    if args.command == "start":
-        _say_cursor(cursor, config)
-
-        unclean = session.dirty(project, config.repos)
-        try:
-            reading, _ = session.take_reading(config, project)
-        except (LaunchFailed, InvalidConfig) as bad:
-            print(f"plumb: cannot take a reading — {bad}", file=sys.stderr)
-            return EXIT_CANNOT_BOARD
-
-        print(f"  ground    {'clean' if not unclean else 'UNCOMMITTED in ' + ', '.join(unclean)}")
-        if unclean:
-            print("            the last session did not wrap, so the cursor may not describe "
-                  "what is here")
-        print(f"  board     {reading.total - reading.proven} unproven of {reading.total}")
-        _say_history(config, project)
-        statefile.replace(reading_path, reading.to_json())
-
-        if cursor is not None and cursor.get("REF"):
-            standing = {sid: st for sid, st in reading.statuses.items()
-                        if cursor.get("REF").startswith(sid) or sid in cursor.get("REF")}
-            for sid, status in sorted(standing.items()):
-                print(f"  target    {sid} is {status}"
-                      + (" — already proven; check the cursor is current" if status == PROVEN
-                         else ""))
-        print(f"\nWhen you are done:  plumb session wrap-up --next '…' --ref … --context '…'")
-        return EXIT_OK
-
-    # ── wrap-up: the gate, and it is held before anything is spent or written ──
-    #
-    # The order is the load-bearing part. This ran the board first, appended to the series, wrote
-    # the cursor, and only then asked whether the tree was committed and the cursor filled in — so
-    # a session caught by the gate had already had a cursor written to disk and a transition
-    # appended to its history, and satisfying the gate meant running the whole board a second time
-    # and appending a second time. The refusal is free and the reading is not, so the free half
-    # goes first: nothing here is spent, and nothing is written, until the gate has passed.
-    #
-    # What that costs is the delta on a refused close, which is the right thing to lose — the
-    # session is not over, and the number is reported on the run that actually ends it (`dev10-2`).
-    intended = dict(cursor.fields) if cursor else {}
-    sets_cursor = bool(args.next_task or args.ref or args.context)
-    for key, value in (("NEXT_TASK", args.next_task), ("REF", args.ref),
-                       ("CONTEXT", args.context)):
-        if value:
-            intended[key] = value
-
-    # What this run will write, exempted from the check the same way it used to be exempted after
-    # the fact: a command cannot both write a file and require it to have been committed already,
-    # which would make the gate unsatisfiable in one pass (`dev10-1`). Computed from the intent
-    # rather than from the act, which is the only difference — the set is identical.
-    #
-    # Keyed on *being given* the fields rather than on the values differing. Passing the same values
-    # a second time still rewrites the file, and a cursor left uncommitted by an earlier run has to
-    # stay exempt on the run that writes over it, or the gate is unsatisfiable in one pass for
-    # exactly the session that already failed to close once.
-    will_write = []
-    if sets_cursor:
-        will_write.append(config.cursor)
-    if config.series:
-        will_write.append(config.series)
-
-    reasons = []
-    if not intended:
-        reasons.append(f"no cursor at {config.cursor} — set one with --next/--ref/--context")
-    else:
-        for missing in session.Cursor(intended).missing:
-            reasons.append(f"cursor field {missing} is empty")
-
-    unclean = session.dirty(project, config.repos, ignoring=will_write)
-    if unclean:
-        # Committing is checked and pushing is not: a remote is somebody else's availability, and a
-        # gate that fails when a network does trains people to pass --force (`dev10-1`).
-        reasons.append(f"uncommitted work in {', '.join(unclean)} — the reasoning lives in the "
-                       f"commit message")
-
-    if reasons:
-        print("plumb: not wrapped —", file=sys.stderr)
-        for reason in reasons:
-            print(f"  · {reason}", file=sys.stderr)
-        # Said explicitly, because the previous order made the opposite true and a reader who
-        # learned it there would go looking for what to undo.
-        print("\n  nothing was written and no reading was taken — fix the above and run the same "
-              "command again.", file=sys.stderr)
+    if isinstance(done, sessions.Refused):
+        print(sessiontext.refused(done.reasons), end="", file=sys.stderr)
         return 1
-
-    try:
-        reading, manifest = session.take_reading(config, project)
-    except (LaunchFailed, InvalidConfig) as bad:
-        print(f"plumb: cannot take a reading — {bad}", file=sys.stderr)
-        return EXIT_CANNOT_BOARD
-
-    before = None
-    if reading_path.is_file():
-        try:
-            before = session.Reading.from_json(reading_path.read_text())
-        except (OSError, ValueError):
-            before = None
-
-    print(f"  board     {reading.total - reading.proven} unproven of {reading.total}")
-    if before is None:
-        print("            no opening reading — this session's delta cannot be computed.\n"
-              "            Differencing against something older would report a number this "
-              "run does not support.")
-    else:
-        delta = session.difference(before, reading)
-        sign = f"+{delta.moved}" if delta.moved >= 0 else str(delta.moved)
-        print(f"  session   {sign} proven since {before.when}")
-        for sid in delta.became:
-            print(f"            + {sid}")
-        for sid in delta.lost:
-            # Reported exactly as readily as a gain: a proof that later fails un-proves its story,
-            # and a loop that made the honest end of a hard day expensive is one people route
-            # around (`dev07-4-3`, `dev10-2`).
-            print(f"            - {sid} is no longer proven")
-
-    # The gate has passed, so from here the writes happen and nothing after them can refuse.
-    wrote = []
-    if config.series:
-        from plumb.core import series
-
-        series.append(project / config.series, manifest)
-        wrote.append(config.series)
-        if before is None:
-            # With no opening reading there is no mark to count from, and a count from the start of
-            # the store would claim earlier sessions' transitions as this one's.
-            print(f"  history   appended → {config.series} (no opening reading, so this "
-                  f"session's transitions are not counted)")
-        else:
-            moved = session.since(config, project, before.series_seq)
-            print(f"  history   {len(moved)} transition(s) recorded this session → "
-                  f"{config.series}")
-
-    if sets_cursor:
-        session.write_cursor(cursor_path, intended)
-        cursor = session.read_cursor(cursor_path)
-        wrote.append(config.cursor)
-
-    print(f"  cursor    set → {cursor.get('REF')}")
-    if wrote:
-        # What this command cannot require committed is what it just wrote, so it is named as the
-        # last step rather than left for the next close to refuse (`dev10-1`).
-        print(f"\nOK — commit {', '.join(wrote)}; the next session runs: plumb session start")
-    else:
-        print("\nOK — the next session runs: plumb session start")
+    print(sessiontext.closed(done), end="")
     return EXIT_OK
 
 
