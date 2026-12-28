@@ -229,7 +229,7 @@ def test_nothing_but_protocol_reaches_the_clients_stdout_while_a_suite_prints(tm
 
 WRITES_PAST_PYTHON = '''
 import os, subprocess, sys
-from plumb import mcp
+from plumb import mcp, mcpwire
 
 def noisy(arguments):
     os.write(1, b"written straight to descriptor 1\\n")
@@ -237,7 +237,7 @@ def noisy(arguments):
     print("printed by this process")
     return "the result", False
 
-raise SystemExit(mcp.stdio([mcp.Tool("noisy", "noisy", "writes everywhere", {}, [], noisy)],
+raise SystemExit(mcpwire.stdio([mcpwire.Tool("noisy", "noisy", "writes everywhere", {}, [], noisy)],
                            name="t", version="0", instructions=""))
 '''
 
@@ -271,7 +271,7 @@ def test_calls_sent_before_the_last_is_answered_run_in_the_order_sent():
     order: the board caught a story answered before the board that made it."""
     import time
 
-    from plumb import mcp
+    from plumb import mcp, mcpwire
 
     ran: list[int] = []
 
@@ -284,13 +284,13 @@ def test_calls_sent_before_the_last_is_answered_run_in_the_order_sent():
         ran.append(int(arguments["n"]))
         return str(len(ran)), False
 
-    tools = [mcp.Tool("slow", "slow", "", {}, [], slow),
-             mcp.Tool("quick", "quick", "", {"n": {"type": "string"}}, ["n"], quick)]
+    tools = [mcpwire.Tool("slow", "slow", "", {}, [], slow),
+             mcpwire.Tool("quick", "quick", "", {"n": {"type": "string"}}, ["n"], quick)]
     sent = [_request(0, "tools/call", {"name": "slow", "arguments": {}})] + [
         _request(n, "tools/call", {"name": "quick", "arguments": {"n": str(n)}}) for n in range(1, 41)]
     reader = io.BytesIO("".join(json.dumps(m) + "\n" for m in sent).encode())
     writer = io.BytesIO()
-    mcp.serve(tools, reader, writer, name="t", version="0", instructions="")
+    mcpwire.serve(tools, reader, writer, name="t", version="0", instructions="")
     assert ran == [0, *range(1, 41)], ran
 
 
@@ -303,18 +303,18 @@ def _where(arguments):
 
 
 def _where_tools():
-    from plumb import mcp
+    from plumb import mcp, mcpwire
 
-    return [mcp.Tool("where", "where", "", {}, [], _where)]
+    return [mcpwire.Tool("where", "where", "", {}, [], _where)]
 
 
 def _served(*messages, marker="plumb.toml") -> list[dict]:
     """Everything the server writes for ``messages``, in order: answers and its own requests."""
-    from plumb import mcp
+    from plumb import mcp, mcpwire
 
     reader = io.BytesIO("".join(json.dumps(m) + "\n" for m in messages).encode())
     writer = io.BytesIO()
-    mcp.serve(_where_tools(), reader, writer, name="t", version="0", instructions="",
+    mcpwire.serve(_where_tools(), reader, writer, name="t", version="0", instructions="",
               marker=marker)
     return [json.loads(line) for line in writer.getvalue().decode().splitlines()]
 
