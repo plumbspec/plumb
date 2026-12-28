@@ -234,6 +234,16 @@ def test_a_file_outside_the_project_is_refused_and_left_alone(wire, fixture, fil
     assert outside.read_text() == "untouched"
 
 
+def test_a_file_that_leads_out_of_the_project_by_a_link_is_refused_and_left_alone(wire, fixture):
+    """The file linked to is a copy of one the mutation is made for, so a worker that followed the link would find its site."""
+    outside = fixture.root.parent / "outside-copy"
+    outside.write_bytes((fixture.root / fixture.mutation["site"]["file"]).read_bytes())
+    (fixture.root / "link.src").symlink_to(outside)
+    before = outside.read_bytes()
+    wire.refused("mutant.prepare", {"mutation": mutated(fixture.mutation, file="link.src")}, code=INVALID_PARAMS)
+    assert outside.read_bytes() == before
+
+
 @pytest.mark.parametrize("params", [{}, {"mutation": 5}, {"mutation": {}}, {"mutation": {"id": "x", "site": {}}}])
 def test_a_mutation_that_is_not_one_is_refused(wire, params):
     wire.refused("mutant.prepare", params, code=INVALID_PARAMS)
@@ -248,11 +258,14 @@ def test_applying_a_mutant_changes_what_the_tests_see_and_reverting_puts_it_back
     assert snapshot(fixture) == before
 
 
-def test_a_reverted_mutant_is_gone(wire, fixture):
-    handle = _applied(wire, fixture)
-    wire.call("mutant.revert", {"mutant": handle})
-    wire.refused("mutant.apply", {"mutant": handle}, code=INVALID_PARAMS)
-    wire.refused("mutant.trial", {"mutant": handle, "tests": []}, code=INVALID_PARAMS)
+def test_a_reverted_mutant_is_gone_whether_or_not_it_was_applied(wire, fixture):
+    applied = wire.call("mutant.prepare", {"mutation": fixture.mutation})["mutant"]
+    prepared = wire.call("mutant.prepare", {"mutation": fixture.mutation})["mutant"]
+    wire.call("mutant.apply", {"mutant": applied})
+    for handle in (applied, prepared):
+        wire.call("mutant.revert", {"mutant": handle})
+        wire.refused("mutant.apply", {"mutant": handle}, code=INVALID_PARAMS)
+        wire.refused("mutant.trial", {"mutant": handle, "tests": []}, code=INVALID_PARAMS)
 
 
 def test_revert_is_always_safe(wire, fixture):
@@ -271,8 +284,9 @@ def test_a_mutant_that_is_not_known_is_refused(wire):
 
 def test_one_mutant_is_applied_at_a_time(wire, fixture):
     before = snapshot(fixture)
-    first = _applied(wire, fixture)
+    first = wire.call("mutant.prepare", {"mutation": fixture.mutation})["mutant"]
     second = wire.call("mutant.prepare", {"mutation": fixture.mutation})["mutant"]
+    wire.call("mutant.apply", {"mutant": first})
     wire.refused("mutant.apply", {"mutant": second}, code=INVALID_REQUEST)
     wire.refused("mutant.apply", {"mutant": first}, code=INVALID_REQUEST)
     wire.call("mutant.revert", {"mutant": first})
@@ -309,6 +323,13 @@ def test_what_a_trial_reports_is_drawn_from_what_it_was_asked_and_never_twice(wi
     assert result["noticed"] == [fixture.notices[0]]
 
 
+def test_a_test_asked_for_twice_is_reported_once(wire, fixture):
+    handle = _applied(wire, fixture)
+    tests = [fixture.notices[0], fixture.passes[0], fixture.notices[0]]
+    result = wire.call("mutant.trial", {"mutant": handle, "tests": tests})
+    assert result["noticed"] == [fixture.notices[0]] and result["unfinished"] == [] and result["unstarted"] == []
+
+
 def test_a_trial_over_no_tests_reports_none(wire, fixture):
     handle = _applied(wire, fixture)
     result = wire.call("mutant.trial", {"mutant": handle, "tests": []})
@@ -337,12 +358,18 @@ def test_a_trial_names_a_mutant_and_its_tests(wire, fixture, params):
     handle = _applied(wire, fixture)
     wire.refused("mutant.trial", {"mutant": handle}, code=INVALID_PARAMS)
     wire.refused("mutant.trial", {"mutant": handle, "tests": "all of them"}, code=INVALID_PARAMS)
+    wire.refused("mutant.trial", {"mutant": handle, "tests": [1]}, code=INVALID_PARAMS)
+    wire.refused("mutant.trial", {"mutant": handle, "tests": [], "groups": "all"}, code=INVALID_PARAMS)
+    wire.refused("mutant.trial", {"mutant": handle, "tests": [], "groups": [[1]]}, code=INVALID_PARAMS)
+    wire.refused("mutant.trial", {"mutant": handle, "tests": [], "groups": {}}, code=INVALID_PARAMS)
+    wire.refused("mutant.trial", {"mutant": handle, "tests": [], "bound_ms": "soon"}, code=INVALID_PARAMS)
+    wire.refused("mutant.trial", {"mutant": handle, "tests": [], "bound_ms": -1}, code=INVALID_PARAMS)
 
 
 def test_a_test_that_outlasts_the_bound_is_unfinished_and_the_rest_wait(wire, fixture):
     handle = _applied(wire, fixture)
     tests = [fixture.notices[0], fixture.slow, fixture.notices[1]]
-    result = wire.call("mutant.trial", {"mutant": handle, "tests": tests, "bound_ms": 400})
+    result = wire.call("mutant.trial", {"mutant": handle, "tests": tests, "bound_ms": fixture.bound_ms})
     assert result["noticed"] == [fixture.notices[0]]
     assert result["unfinished"] == [fixture.slow]
     assert result["unstarted"] == [fixture.notices[1]]

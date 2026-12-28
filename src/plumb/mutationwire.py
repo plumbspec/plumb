@@ -70,6 +70,21 @@ def instruction_to_wire(instruction: Instruction) -> dict:
     return written
 
 
+def instruction_from_wire(written) -> Instruction:
+    """What a client asked a worker to do, as the worker reads it. An instruction it has no word for is refused and never
+    guessed at: building the wrong mutant is a false result, and not building one would be counted as killed."""
+    kind = written.get("type") if isinstance(written, dict) else None
+    for made, name in _INSTRUCTIONS.items():
+        if name == kind:
+            if made is ReplaceRelation:
+                relation = _known(Relation, written.get("to"))
+                if relation is None:
+                    raise WireError(f"replace_relation to {written.get('to')!r}, which is no relation")
+                return ReplaceRelation(relation)
+            return made()
+    raise WireError(f"no instruction {kind!r}")
+
+
 def site_to_wire(site: Site) -> dict:
     written = {"kind": site.kind.value, "member": site.member, "file": site.file, "line": site.line, "position": site.position}
     if site.relation is not None:
@@ -84,6 +99,15 @@ def site_to_wire(site: Site) -> dict:
 def mutation_to_wire(mutation: Mutation) -> dict:
     return {"id": mutation.id, "operator": mutation.operator, "site": site_to_wire(mutation.site),
             "instruction": instruction_to_wire(mutation.instruction)}
+
+
+def mutation_from_wire(written) -> Mutation:
+    if not isinstance(written, dict):
+        raise WireError("a mutation is an object")
+    operator, site = written.get("operator"), site_from_wire(written.get("site"))
+    if not isinstance(operator, str) or not operator or site is None:
+        raise WireError("a mutation names its operator and the site it changes")
+    return Mutation(operator, site, instruction_from_wire(written.get("instruction")))
 
 
 def _known(enum, value):

@@ -55,11 +55,59 @@ def _fake(folder: Path) -> Fixture:
     }
     (folder / "scenario.json").write_text(json.dumps(scenario))
     return Fixture(root=root, watch=tuple(_SOURCES), scope=("calc:over", "rules:allowed"), sites=_SITES,
-                   mutation=_FLIP, unbuildable=_NEGATE, notices=_NOTICES, passes=_PASSES, slow=_SLOW)
+                   mutation=_FLIP, unbuildable=_NEGATE, notices=_NOTICES, passes=_PASSES, slow=_SLOW, bound_ms=400)
 
 
 def _command(folder: Path) -> tuple:
     return (sys.executable, str(HERE / "wire_worker_fake.py"), str(folder / "scenario.json"))
 
 
-WORKERS = (Worker("fake", _command, _fake),)
+# ---- Python's own worker, over a real project and real tests ------------------------------------------------------------------
+
+_PY_SOURCES = {
+    "shop/__init__.py": "",
+    "shop/calc.py": "def over(n):\n    if n > 5:\n        return True\n    return False\n",
+    "shop/rules.py": "def allowed(user):\n    if user:\n        return user\n",
+    "shop/stream.py": "async def numbers():\n    yield 1\n    return\n",
+    "tests/test_calc.py": ("from shop import calc\n\n\ndef test_over_five():\n    assert calc.over(5) is False\n\n\n"
+                           "def test_over_six():\n    assert calc.over(6) is True\n\n\n"
+                           "def test_name():\n    assert calc.over.__name__ == 'over'\n"),
+    "tests/test_rules.py": "from shop import rules\n\n\ndef test_allowed():\n    assert rules.allowed('x') == 'x'\n",
+    "tests/test_slow.py": "import time\n\n\ndef test_forever():\n    time.sleep(60)\n",
+}
+
+_PY_SITES = (
+    {"kind": "branch", "member": "shop.calc:over", "file": "shop/calc.py", "line": 2, "position": 0},
+    {"kind": "comparison", "member": "shop.calc:over", "file": "shop/calc.py", "line": 2, "position": 1, "relation": ">"},
+    {"kind": "return", "member": "shop.calc:over", "file": "shop/calc.py", "line": 3, "position": 2, "returned": "boolean"},
+    {"kind": "return", "member": "shop.calc:over", "file": "shop/calc.py", "line": 4, "position": 3, "returned": "boolean"},
+    {"kind": "branch", "member": "shop.rules:allowed", "file": "shop/rules.py", "line": 2, "position": 0},
+    {"kind": "return", "member": "shop.rules:allowed", "file": "shop/rules.py", "line": 3, "position": 1, "returned": "other"},
+    {"kind": "return", "member": "shop.stream:numbers", "file": "shop/stream.py", "line": 3, "position": 0,
+     "returned": "nothing"},
+)
+_PY_FLIP = {"id": "flip-comparison:shop/calc.py:2:1", "operator": "flip-comparison", "site": _PY_SITES[1],
+            "instruction": {"type": "replace_relation", "to": "<="}}
+#: A bare ``return`` in an async generator, made to return a value: a mutant Python cannot compile.
+_PY_UNBUILDABLE = {"id": "swap-return:shop/stream.py:3:0", "operator": "swap-return", "site": _PY_SITES[6],
+                   "instruction": {"type": "some_value"}}
+
+
+def _python(folder: Path) -> Fixture:
+    root = folder / "project"
+    for name, text in _PY_SOURCES.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    return Fixture(root=root, watch=tuple(name for name in _PY_SOURCES if name.startswith("shop/")),
+                   scope=("shop.calc:over", "shop.rules:allowed", "shop.stream:numbers"), sites=_PY_SITES,
+                   mutation=_PY_FLIP, unbuildable=_PY_UNBUILDABLE,
+                   notices=("tests/test_calc.py::test_over_five", "tests/test_calc.py::test_over_six"),
+                   passes=("tests/test_calc.py::test_name", "tests/test_rules.py::test_allowed"),
+                   slow="tests/test_slow.py::test_forever", bound_ms=5000)
+
+
+def _python_command(folder: Path) -> tuple:
+    return (sys.executable, "-m", "plumb.adapters.python.mutationworker", str(folder / "project" / "shop"))
+
+
+WORKERS = (Worker("fake", _command, _fake), Worker("python", _python_command, _python))

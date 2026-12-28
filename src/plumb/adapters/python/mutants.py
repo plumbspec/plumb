@@ -69,6 +69,7 @@ class _Entry:
     site: Site
     node: ast.AST
     at: int
+    scope: str
 
 
 # ---- the sites -----------------------------------------------------------------------------------------------------------
@@ -79,20 +80,20 @@ def sites(source: str, *, module: str, scope: tuple[str, ...], file: str) -> lis
 
     The order is the only thing tying a site found in one parse to the same site in the next, and a mutant
     applied to the wrong node is a silent false result — so a site carries its position in it (``dev07-2-3-sr01``).
+    The position belongs to the **file**: it counts every function's points, whichever were asked about, so a site is the
+    same site however it was found and a client that holds only its file and position can name it again.
     """
-    return [entry.site for entry in _entries(ast.parse(source), module, scope, file)]
-
-
-def _entries(tree: ast.Module, module: str, scope: tuple[str, ...], file: str) -> list[_Entry]:
     wanted = frozenset(scope)
+    return [entry.site for entry in _entries(ast.parse(source), module, file) if entry.scope in wanted]
+
+
+def _entries(tree: ast.Module, module: str, file: str) -> list[_Entry]:
     found: list[_Entry] = []
     for qualname, unit in _scopes(tree):
-        if qualname not in wanted:
-            continue
         member = f"{module}:{qualname}"
         for node in _own_nodes(unit):
             for kind, at, extra in _sites_of(node):
-                found.append(_Entry(Site(kind, member, file, node.lineno, len(found), **extra), node, at))
+                found.append(_Entry(Site(kind, member, file, node.lineno, len(found), **extra), node, at, qualname))
     return found
 
 
@@ -130,14 +131,14 @@ def _is_number(value: ast.expr) -> bool:
 # ---- rendering what a rule asked ---------------------------------------------------------------------------------------------
 
 
-def render(source: str, *, module: str, scope: tuple[str, ...], mutation: mutate.Mutation) -> str:
+def render(source: str, *, module: str, mutation: mutate.Mutation) -> str:
     """The module with exactly one site changed as the mutation says, from a fresh parse of ``source``.
 
     A fresh parse each time rather than a copied tree, so a mutant can never carry a previous mutant's change:
     one mutant, one difference, or a survivor means nothing (``dev07-2-3-sr01``).
     """
     tree = ast.parse(source)
-    entries = _entries(tree, module, scope, mutation.site.file)
+    entries = _entries(tree, module, mutation.site.file)
     position = mutation.site.position
     if position >= len(entries) or entries[position].site != mutation.site:
         raise StaleSite(f"{mutation.id} is not in the source as it stands")
@@ -147,20 +148,20 @@ def render(source: str, *, module: str, scope: tuple[str, ...], mutation: mutate
 
 def _apply(entry: _Entry, instruction: mutate.Instruction) -> None:
     node = entry.node
-    if isinstance(instruction, mutate.ReplaceRelation):
+    if isinstance(instruction, mutate.ReplaceRelation) and isinstance(node, ast.Compare):
         node.ops[entry.at] = _OPERATOR[instruction.to]()
-    elif isinstance(instruction, mutate.NegateCondition):
+    elif isinstance(instruction, mutate.NegateCondition) and isinstance(node, (ast.If, ast.While)):
         node.test = ast.UnaryOp(op=ast.Not(), operand=node.test)
-    elif isinstance(instruction, mutate.NegateValue):
+    elif isinstance(node, ast.Return) and isinstance(instruction, mutate.NegateValue):
         node.value = _negated(node.value)
-    elif isinstance(instruction, mutate.NextValue):
+    elif isinstance(node, ast.Return) and isinstance(instruction, mutate.NextValue):
         node.value = _next(node.value)
-    elif isinstance(instruction, mutate.NoValue):
+    elif isinstance(node, ast.Return) and isinstance(instruction, mutate.NoValue):
         node.value = ast.Constant(None)
-    elif isinstance(instruction, mutate.SomeValue):
+    elif isinstance(node, ast.Return) and isinstance(instruction, mutate.SomeValue):
         node.value = ast.Constant(True)
     else:
-        raise ValueError(f"Python has no way to render {instruction!r}")
+        raise ValueError(f"Python cannot render {instruction!r} at a {type(node).__name__}")
 
 
 def _negated(value: ast.expr) -> ast.expr:
@@ -184,7 +185,7 @@ def mutants(source: str, *, module: str, scope: tuple[str, ...]) -> Iterator[Mut
     sites this module reports."""
     for one in Factory().mutations(sites(source, module=module, scope=scope, file="")):
         yield Mutant(operator=one.operator, where=one.site.member, line=one.site.line,
-                     source=render(source, module=module, scope=scope, mutation=one))
+                     source=render(source, module=module, mutation=one))
 
 
 def site_count(source: str, *, module: str, scope: tuple[str, ...]) -> int:

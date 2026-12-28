@@ -164,7 +164,7 @@ class Worker:
         if not isinstance(name, str) or name.startswith("/") or "\\" in name or ".." in name.split("/") or ":" in name:
             raise Refused(INVALID_PARAMS, "a mutation names a file inside the project")
         path = self._root / name
-        if not path.is_file():
+        if not path.is_file() or self._root.resolve() not in path.resolve().parents:
             raise Refused(INVALID_PARAMS, "no such file in the project")
         return path
 
@@ -215,10 +215,18 @@ class Worker:
 
     def _mutant_trial(self, params: dict, id) -> dict:
         handle = self._known(params)
-        tests = _need(params, "tests", list)
+        tests = list(dict.fromkeys(_need(params, "tests", list)))
+        if not all(isinstance(test, str) for test in tests):
+            raise Refused(INVALID_PARAMS, "tests names tests")
+        groups = params.get("groups")
+        if groups is not None and not (isinstance(groups, list) and all(
+                isinstance(group, list) and all(isinstance(test, str) for test in group) for group in groups)):
+            raise Refused(INVALID_PARAMS, "groups is a list of lists of names")
+        bound = params.get("bound_ms")
+        if bound is not None and (not isinstance(bound, int) or isinstance(bound, bool) or bound < 0):
+            raise Refused(INVALID_PARAMS, "bound_ms is a number of milliseconds")
         if handle != self._applied:
             raise Refused(INVALID_REQUEST, "the mutant is not applied")
-        bound = params.get("bound_ms")
         deadline = None if not isinstance(bound, int) else time.monotonic() + bound / 1000
         mutation_id = self._prepared[handle][0]
         cancelled = self._cancelled[json.dumps(id)]

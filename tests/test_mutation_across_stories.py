@@ -64,17 +64,15 @@ def plans_for(surface, wired, **stories):
     return {sid: plan(sid, tests, {t: wired for t in tests}, surface) for sid, tests in stories.items()}
 
 
-def launches(monkeypatch):
-    """Every pytest process the pass starts."""
-    started = []
-    real = mutation._pytest
-
-    def counting(args, root, **kwargs):
-        started.append(tuple(args))
-        return real(args, root, **kwargs)
-
-    monkeypatch.setattr(mutation, "_pytest", counting)
-    return started
+def launches(root: Path) -> Path:
+    """Every pytest process the pass starts, written by the project itself as each begins: the pass runs them in a worker
+    process of its own, so it is the project that has to say how many there were."""
+    log = root / "launches.log"
+    (root / "conftest.py").write_text(
+        "def pytest_sessionstart(session):\n"
+        f"    with open({str(log)!r}, 'a') as log:\n"
+        "        log.write(' '.join(session.config.args) + '\\n')\n")
+    return log
 
 
 def test_a_story_scores_the_same_beside_an_overlapping_story_as_it_does_alone(tmp_path):
@@ -83,8 +81,8 @@ def test_a_story_scores_the_same_beside_an_overlapping_story_as_it_does_alone(tm
     root, surface, wired = project(tmp_path)
     plans = plans_for(surface, wired, X=(CHECKS,), Y=(RUNS,))
     alone = {sid: mutation.run(one, root) for sid, one in plans.items()}
-    session, stories = mutation._session(plans, root)
-    together = {sid: done.mutation for sid, done in session.run(stories).items()}
+    with mutation._session(plans, root) as (session, stories):
+        together = {sid: done.mutation for sid, done in session.run(stories).items()}
     assert together == alone
     assert alone["X"].killed == alone["X"].total > 0 and alone["Y"].killed == 0 and alone["Y"].survivors
 
@@ -96,21 +94,21 @@ def test_stories_that_scope_different_functions_of_one_file_are_each_scored_as_t
              "Z": plan("Z", (RUNS,), {RUNS: wired[1:]}, surface)}        # only `double`
     assert 0 < plans["Z"].mutants < plans["X"].mutants
     alone = {sid: mutation.run(one, root) for sid, one in plans.items()}
-    session, stories = mutation._session(plans, root)
-    assert {sid: done.mutation for sid, done in session.run(stories).items()} == alone
-    assert session.distinct(stories) == plans["X"].mutants, "Z's mutants are among X's, so the run costs X's"
+    with mutation._session(plans, root) as (session, stories):
+        assert {sid: done.mutation for sid, done in session.run(stories).items()} == alone
+        assert session.distinct(stories) == plans["X"].mutants, "Z's mutants are among X's, so the run costs X's"
 
 
-def test_a_mutant_two_stories_share_is_launched_once_and_not_once_per_story(tmp_path, monkeypatch):
+def test_a_mutant_two_stories_share_is_launched_once_and_not_once_per_story(tmp_path):
     """`dev07-2-3-sr11`. Two stories over the same code, each with its own test, are two test processes per mutant if
     run apart and one if run together — and the one carries both stories' tests."""
     root, surface, wired = project(tmp_path)
     plans = plans_for(surface, wired, X=(CHECKS,), Y=(RUNS,))
-    session, stories = mutation._session(plans, root)
-    distinct = session.distinct(stories)
-    started = launches(monkeypatch)
-    session.run(stories)
-    runs = [args for args in started if "--collect-only" not in args]
+    log = launches(root)
+    with mutation._session(plans, root) as (session, stories):
+        distinct = session.distinct(stories)
+        session.run(stories)
+    runs = [tuple(line.split()) for line in log.read_text().splitlines()]
     assert distinct > 0 and len(runs) >= distinct
     shared = [args for args in runs if set(args) == {CHECKS, RUNS}]
     assert len(shared) == distinct, "every mutant is faced by both stories' tests in one launch, and none is launched twice"

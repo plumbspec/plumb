@@ -21,7 +21,7 @@ the same sites in the same order every time.
 ``mutant.prepare`` ``{mutation: {id, operator, site, instruction: {type, ...}}}`` answers ``{built: true, mutant}``, or
 ``{built: false, reason?}`` where the project could not build it: a mutant that does not build is a *result*, because
 no test ran and none could notice it, and an error would read as a broken worker. Preparing touches nothing in the
-project. ``mutant.apply`` puts the mutant where the tests will find it; ``mutant.revert`` puts everything back and is
+project, and reads it as it stands, so a client prepares a mutant while none is applied. ``mutant.apply`` puts the mutant where the tests will find it; ``mutant.revert`` puts everything back and is
 always safe, so a client may send it without knowing how far it got. One mutant is applied at a time.
 
 ``mutant.trial`` ``{mutant, tests, groups?, bound_ms?}`` answers ``{noticed, unfinished, unstarted, reached?}``, each a
@@ -78,15 +78,18 @@ class Fixture:
     #: The tests that fail under ``mutation``, and some that do not; none of these is slow.
     notices: tuple
     passes: tuple
-    #: A test that does not finish inside a second, so a bound can reach it and a cancel can find it running.
+    #: A test that does not finish inside a minute, so a bound can reach it and a cancel can find it running.
     slow: str
+    #: A bound, in milliseconds, long enough for this worker to run one fast test and short enough that ``slow`` outlasts it.
+    bound_ms: int
 
     def facts(self) -> dict:
         """What a recorded exchange may name, as ``$name``: the transcripts are written once and run against every worker."""
         return {"root": str(self.root), "scope": list(self.scope), "sites": list(self.sites),
                 "mutation": self.mutation, "unbuildable": self.unbuildable,
                 "teleport": {**self.mutation, "instruction": {"type": "teleport"}}, "notices": list(self.notices),
-                "passes": list(self.passes), "tests": [*self.notices, *self.passes], "slow": self.slow}
+                "passes": list(self.passes), "tests": [*self.notices, *self.passes], "slow": self.slow,
+                "bound_ms": self.bound_ms}
 
 
 @dataclass(frozen=True)

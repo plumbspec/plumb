@@ -12,6 +12,8 @@ at the foot against a real file and a stand-in for the runner.
 from __future__ import annotations
 
 import json
+import threading
+import time
 import subprocess
 from pathlib import Path
 
@@ -33,7 +35,7 @@ def sites_of(source: str, scope=("f",)):
 def render(source: str, which: int = 0, scope=("f",)) -> str:
     """The module's text with the `which`th mutation the rules make of it applied."""
     made = Factory().mutations(sites_of(source, scope))
-    return py.render(source, module="m", scope=scope, mutation=made[which])
+    return py.render(source, module="m", mutation=made[which])
 
 
 def _flip(made):
@@ -139,21 +141,21 @@ def test_exactly_one_line_differs_for_each_mutant_of_a_function_with_several_sit
     made = Factory().mutations(sites_of(source))
     assert len(made) == 4
     for one in made:
-        assert len(changed_lines(source, py.render(source, module="m", scope=("f",), mutation=one))) == 1
+        assert len(changed_lines(source, py.render(source, module="m", mutation=one))) == 1
 
 
 def test_a_mutant_is_made_from_the_source_as_it_is_and_not_from_the_one_before():
     source = "def f(a, b):\n    return a < b\n"
     one = Factory().mutations(sites_of(source))[0]
-    first = py.render(source, module="m", scope=("f",), mutation=one)
-    assert first == py.render(source, module="m", scope=("f",), mutation=one)
+    first = py.render(source, module="m", mutation=one)
+    assert first == py.render(source, module="m", mutation=one)
 
 
 def test_a_site_the_source_no_longer_has_is_refused_and_not_applied_to_whatever_stands_there():
     """A mutant applied to the wrong node is a silent false result."""
     stale = _flip(Factory().mutations(sites_of("def f(a, b):\n    return a < b\n")))
     with pytest.raises(py.StaleSite):
-        py.render("def f(a, b):\n    return a <= b\n", module="m", scope=("f",), mutation=stale)
+        py.render("def f(a, b):\n    return a <= b\n", module="m", mutation=stale)
 
 
 def test_what_is_reported_is_in_the_order_the_source_reads_and_names_its_function_the_way_the_runtime_does():
@@ -192,7 +194,7 @@ def _target(tmp_path, text: bytes = b"def f(a, b):\n    return a < b\n"):
     path = tmp_path / "m.py"
     path.write_bytes(text)
     target = mutation.Target(path=path, module="m", qualnames=("f",))
-    one = _flip(Factory().mutations(py.sites(mutation._source(path), module="m", scope=("f",), file="m.py")))
+    one = _flip(Factory().mutations(py.sites(mutation.source_text(path), module="m", scope=("f",), file="m.py")))
     return path, target, one
 
 
@@ -303,22 +305,45 @@ def test_this_adapter_never_reports_how_far_a_mutant_was_reached():
     assert mutation._results(("t::a",), _seen(["t::a"], ["t::a"], {"t::a": False}), 0).reached is None
 
 
-def test_a_run_that_does_not_finish_inside_its_bound_is_reported_as_having_none(monkeypatch, tmp_path):
-    def too_slow(*args, **kwargs):
-        raise subprocess.TimeoutExpired("pytest", 1)
+def _sleeper(tmp_path) -> Path:
+    (tmp_path / "test_slow.py").write_text("import time\n\n\ndef test_forever():\n    time.sleep(60)\n")
+    return tmp_path
 
-    monkeypatch.setattr(mutation.subprocess, "run", too_slow)
-    assert mutation._pytest(("t.py",), tmp_path) is None
+
+def test_a_run_that_does_not_finish_inside_its_bound_is_reported_as_having_none(tmp_path):
+    started = time.monotonic()
+    assert mutation._pytest(("test_slow.py",), _sleeper(tmp_path), bound=1.0) is None
+    assert time.monotonic() - started < 30
+
+
+def test_a_trial_of_no_tests_runs_none_and_never_starts_a_process(monkeypatch):
+    monkeypatch.setattr(mutation.subprocess, "Popen", lambda *a, **k: pytest.fail("a process was started"))
+    assert mutation.PytestTrial(Path(".")).run(None, ()) == mutate.Results()
+
+
+def test_a_run_that_is_told_to_stop_stops_and_a_run_that_is_not_runs_to_its_end(tmp_path):
+    (tmp_path / "test_fast.py").write_text("def test_it():\n    assert True\n")
+    assert mutation._pytest(("test_fast.py",), tmp_path, stop=threading.Event()) == 0
+    stop = threading.Event()
+    timer = threading.Timer(1.0, stop.set)
+    timer.start()
+    started = time.monotonic()
+    assert mutation._pytest(("test_slow.py",), _sleeper(tmp_path), stop=stop) != 0
+    assert time.monotonic() - started < 30
+    timer.cancel()
 
 
 def test_every_citing_test_is_run_in_a_fresh_interpreter_that_cannot_keep_a_cached_original(monkeypatch, tmp_path):
     seen = {}
 
-    def fake(command, **kwargs):
-        seen["command"], seen["kwargs"] = command, kwargs
-        return type("Ran", (), {"returncode": 0})()
+    class Ran:
+        def __init__(self, command, **kwargs):
+            seen["command"], seen["kwargs"] = command, kwargs
 
-    monkeypatch.setattr(mutation.subprocess, "run", fake)
+        def wait(self, timeout=None):
+            return 0
+
+    monkeypatch.setattr(mutation.subprocess, "Popen", Ran)
     record = tmp_path / "outcomes.tsv"
     mutation._pytest(("a.py::t1", "b.py::t2"), tmp_path, outcomes=record, groups=(("a.py::t1",), ("b.py::t2",)))
     assert seen["command"][1:3] == ["-m", "pytest"] and {"a.py::t1", "b.py::t2"} <= set(seen["command"])
@@ -404,3 +429,14 @@ def test_a_mutant_that_cannot_be_imported_is_noticed_by_every_test(tmp_path):
     root = _project(tmp_path, "import no_such_module_anywhere\n\ndef test_a():\n    assert True\n")
     results = mutation.PytestTrial(root).run(None, ("test_rec.py::test_a",))
     assert results.noticed == {"test_rec.py::test_a"}
+
+
+def test_a_site_is_numbered_by_its_file_and_never_by_what_was_asked_about():
+    """The wire names a site by its file and position alone, so asking about fewer functions must not renumber them."""
+    source = "def a(x):\n    return x < 1\n\n\ndef b(x):\n    if x:\n        return x > 2\n    return x\n"
+    everything = py.sites(source, module="m", scope=("a", "b"), file="f.py")
+    only_b = py.sites(source, module="m", scope=("b",), file="f.py")
+    assert [s.position for s in everything] == list(range(len(everything))) and len(everything) == 6
+    assert only_b == [s for s in everything if s.member == "m:b"] and [s.position for s in only_b] == [2, 3, 4, 5]
+    mutation = Factory().mutations(only_b)[0]
+    assert py.render(source, module="m", mutation=mutation) != source        # rendered by the position it was reported at

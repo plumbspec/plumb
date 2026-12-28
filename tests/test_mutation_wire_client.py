@@ -67,6 +67,33 @@ def test_a_mutation_is_written_as_the_conformance_suite_expects_it(tmp_path):
     assert wire.mutation_to_wire(flip) == fixture.mutation
 
 
+@pytest.mark.parametrize("instruction", [ReplaceRelation(relation) for relation in Relation]
+                         + [NegateCondition(), NeverMatch(), NegateValue(), NextValue(), NoValue(), SomeValue()])
+def test_every_instruction_the_engine_can_ask_for_is_read_back_as_it_was_written(instruction):
+    assert wire.instruction_from_wire(json.loads(json.dumps(wire.instruction_to_wire(instruction)))) == instruction
+
+
+def test_a_mutation_is_read_back_as_it_was_written():
+    mutation = mutate.Mutation("flip-comparison", Site(Kind.COMPARISON, "m:f", "a/b.py", 3, 7, relation=Relation.LT),
+                               ReplaceRelation(Relation.GE))
+    assert wire.mutation_from_wire(json.loads(json.dumps(wire.mutation_to_wire(mutation)))) == mutation
+
+
+@pytest.mark.parametrize("written", [
+    5, {}, {"id": "x", "operator": "o", "site": {}, "instruction": {"type": "never_match"}},
+    {"id": "x", "operator": "o", "instruction": {"type": "never_match"}, "site": {"kind": "branch", "member": "m", "file": "f",
+                                                                                  "line": 1, "position": 0}, "operator": 3},
+    {"operator": "o", "site": {"kind": "branch", "member": "m", "file": "f", "line": 1, "position": 0},
+     "instruction": {"type": "teleport"}},
+    {"operator": "o", "site": {"kind": "branch", "member": "m", "file": "f", "line": 1, "position": 0},
+     "instruction": {"type": "replace_relation", "to": "~="}},
+    {"operator": "o", "site": {"kind": "branch", "member": "m", "file": "f", "line": 1, "position": 0}, "instruction": "x"},
+])
+def test_a_mutation_that_is_not_one_the_core_can_make_is_refused(written):
+    with pytest.raises(wire.WireError):
+        wire.mutation_from_wire(written)
+
+
 def test_a_site_a_worker_describes_that_the_core_has_no_word_for_is_left_out_and_not_guessed_at():
     base = {"member": "m:f", "file": "f.py", "line": 1, "position": 0}
     assert wire.site_from_wire({**base, "kind": "loop"}) is None

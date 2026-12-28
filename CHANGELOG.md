@@ -2,6 +2,20 @@
 
 What each release gives you, and what to change to take it.
 
+## Unreleased — a Python mutant that does not compile is left out and not counted killed
+
+Mutation of Python code wrote a mutant, ran the tests, and counted every test that failed as having noticed it. A mutant
+that Python cannot compile failed to import, so every test failed with it and it was counted **killed**: a story's score
+rose for a mutant no test had looked at.
+
+**A mutant that does not compile is one the project could not build, and it is left out of the score.** It is counted
+beside the others as *left out*, as a Java mutant that does not compile already was, and no test is run against it:
+
+- a bare `return` in an `async def` that also `yield`s, made to `return True`, is a syntax error. It was a kill; it is
+  now left out, and the story's `killed/total` no longer includes it.
+
+**What to change.** Nothing. A project whose mutants all compile scores as it did.
+
 ## Unreleased — a mutant several stories share is run once
 
 Mutation ran each story on its own. A function the tests of thirty stories drive was mutated, built and tried thirty

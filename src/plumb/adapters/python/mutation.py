@@ -39,11 +39,14 @@ import subprocess
 import sys
 import time
 import tempfile
+import threading
 import tokenize
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
 
+from plumb import mutationwire
 from plumb.adapters.python import mutants as rules
 from plumb.adapters.python import outcomes as outcomes_module
 from plumb.adapters.python.mutants import site_count
@@ -96,6 +99,8 @@ class Plan:
     tests: tuple[str, ...]
     targets: tuple[Target, ...]
     mutants: int
+    #: The production roots the targets were located under: what a worker needs to find the same members again.
+    roots: tuple[Path, ...] = ()
 
     @property
     def runnable(self) -> bool:
@@ -145,8 +150,9 @@ def plan(story: str, tests: tuple[str, ...], wired_by_test: dict[str, tuple[str,
         story=story,
         tests=tests,
         targets=targets,
-        mutants=sum(site_count(_source(t.path), module=t.module, scope=t.qualnames)
+        mutants=sum(site_count(source_text(t.path), module=t.module, scope=t.qualnames)
                     for t in targets),
+        roots=surface.roots,
     )
 
 
@@ -164,34 +170,39 @@ def run(one: Plan, root: Path | str | None = None) -> Mutation | None:
     """
     if not one.runnable:
         return None
-    session, stories = _session({one.story: one}, Path(root) if root is not None else Path.cwd())
-    return session.run(stories)[one.story].mutation
+    with _session({one.story: one}, Path(root) if root is not None else Path.cwd()) as (session, stories):
+        return session.run(stories)[one.story].mutation
 
 
-def _session(plans: dict, at: Path) -> tuple:
-    """One session over every runnable story: the sites of the union of what they scope, found once, and the stories.
+@contextmanager
+def _session(plans: dict, at: Path):
+    """One session over every runnable story, held open for as long as the caller runs it: ``(session, stories)``.
 
     The rules, the order, the tally and the putting back are the core's (:mod:`plumb.core.mutate`); what this adapter
-    brings is the file a mutant is written to and the interpreter that runs the tests against it. A survivor is named for
-    the reader's next move (``dev07-2-4-ur3``), and ``reached`` stays unreported: this pass does not probe whether the
-    mutated expression was evaluated, and saying nothing is not a claim it was.
+    brings is a **worker** in a process of its own (:mod:`plumb.adapters.python.mutationworker`), which the core speaks to
+    over the mutation wire: it reports the sites of the union of what the stories scope, writes a mutant to the file it is a
+    mutant of, and runs the tests against it in an interpreter of its own. A survivor is named for the reader's next move
+    (``dev07-2-4-ur3``), and ``reached`` stays unreported: this pass does not probe whether the mutated expression was
+    evaluated, and saying nothing is not a claim it was.
+
+    The worker is started when there is something to run and ended when the caller is done with it, however it is: a
+    ``Ctrl-C`` is passed to it as a cancel, and the worker puts the project back before it goes.
     """
-    scoped: dict = {}
-    for one in plans.values():
-        if one.runnable:
-            for target in one.targets:
-                scoped.setdefault(target.path, (target.module, set()))[1].update(target.qualnames)
-    files, found = {}, []
-    for path, (module, qualnames) in sorted(scoped.items()):
-        name = _relative(path, at)
-        files[name] = Target(path=path, module=module, qualnames=tuple(sorted(qualnames)))
-        found += rules.sites(_source(path), module=module, scope=files[name].qualnames, file=name)
+    runnable = [(sid, one) for sid, one in sorted(plans.items()) if one.runnable]
     stories = [mutate.Story(sid, one.tests, frozenset(f"{t.module}:{q}" for t in one.targets for q in t.qualnames))
-               for sid, one in sorted(plans.items()) if one.runnable]
-    return mutate.Session(found, FileRealiser(files, at), PytestTrial(at)), stories
+               for sid, one in runnable]
+    if not stories:
+        yield mutate.Session((), None, None), []
+        return
+    roots = tuple(dict.fromkeys(root for _, one in runnable for root in one.roots))
+    command = (sys.executable, "-m", "plumb.adapters.python.mutationworker", *map(str, roots))
+    with mutationwire.connect(command, at) as remote:
+        members = sorted(dict.fromkeys(member for story in stories for member in story.scope))
+        yield mutate.Session(remote.sites(members), remote.realiser(), remote.trial(bound_ms=int(TIMEOUT_SECONDS * 1000)),
+                             can=remote.can), stories
 
 
-def _relative(path: Path, root: Path) -> str:
+def relative(path: Path, root: Path) -> str:
     """The source file as the board names it: relative to the project where it can be."""
     try:
         return str(Path(path).resolve().relative_to(Path(root).resolve()))
@@ -214,7 +225,11 @@ def fill(manifest: Manifest, wired_by_test: dict[str, tuple[str, ...]],
                        wired_by_test, surface)
              for sid, story in manifest.stories.items()}
     at = Path(root) if root is not None else Path.cwd()
-    session, stories = _session(plans, at)
+    with _session(plans, at) as (session, stories):
+        return _filled(manifest, plans, at, report, session, stories)
+
+
+def _filled(manifest: Manifest, plans: dict, at: Path, report, session, stories) -> Manifest:
     _announce(plans, at, report, session.distinct(stories))
 
     # Stories overlap: a helper is driven by the tests of thirty of them, and at one test run per mutant, building
@@ -296,7 +311,7 @@ def _process_floor(tests: tuple[str, ...], root: Path) -> float:
 RESCUE = ".plumb-mutation-rescue"
 
 
-def _source(path: Path) -> str:
+def source_text(path: Path) -> str:
     """A module's text, read as the file says it is encoded: a byte-order mark is not source, and a file that declares
     another encoding is not the platform's default (``dev07-2-3-sr10``). A mutant is written back as UTF-8, which is
     what a rendering with no declaration is."""
@@ -322,13 +337,13 @@ class FileRealiser:
     def __init__(self, targets: dict, root: Path):
         self._targets, self._root = targets, root
 
-    def realise(self, mutation: mutate.Mutation) -> "_FileMutant":
+    def realise(self, mutation: mutate.Mutation) -> "FileMutant":
         target = self._targets[mutation.site.file]
-        text = rules.render(_source(target.path), module=target.module, scope=target.qualnames, mutation=mutation)
-        return _FileMutant(mutation, target.path, text, self._root / RESCUE)
+        text = rules.render(source_text(target.path), module=target.module, mutation=mutation)
+        return FileMutant(mutation, target.path, text, self._root / RESCUE)
 
 
-class _FileMutant:
+class FileMutant:
     def __init__(self, mutation: mutate.Mutation, path: Path, text: str, rescue: Path):
         self.mutation, self._path, self._text, self._rescue = mutation, path, text, rescue
         self._original: bytes | None = None
@@ -346,11 +361,13 @@ class _FileMutant:
         self._rescue.unlink(missing_ok=True)
 
 
-def _pytest(args: tuple, root: Path, *, outcomes: Path | None = None, groups: tuple = ()) -> int | None:
+def _pytest(args: tuple, root: Path, *, outcomes: Path | None = None, groups: tuple = (),
+            bound: float = TIMEOUT_SECONDS, stop: threading.Event | None = None) -> int | None:
     """Run pytest in a fresh interpreter, and say how it ended: its exit status, or ``None`` where it reached the bound.
 
     A subprocess because a mutant has to be *imported*, and this process already holds the original module object. The
-    recorder plugin is loaded only when there is somewhere to write what it sees.
+    recorder plugin is loaded only when there is somewhere to write what it sees. ``stop`` ends the run early, for a client
+    that has asked it to; what comes back from a stopped run is nobody's to read.
     """
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}   # a cached .pyc keyed to the original would be a mutant that never ran
     command = [sys.executable, "-m", "pytest", *args, "-q", "-p", "no:cacheprovider"]
@@ -361,10 +378,25 @@ def _pytest(args: tuple, root: Path, *, outcomes: Path | None = None, groups: tu
         env[outcomes_module.OUTCOMES] = str(outcomes)
         env[outcomes_module.GROUPS] = json.dumps([list(group) for group in groups])
         command += ["-p", "plumb.adapters.python.outcomes"]
+    process = subprocess.Popen(command, cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+    finished = threading.Event()
+
+    def watch() -> None:
+        while not finished.is_set():
+            if stop.wait(0.05):
+                process.kill()
+                return
+
+    if stop is not None:
+        threading.Thread(target=watch, daemon=True).start()
     try:
-        return subprocess.run(command, cwd=root, capture_output=True, timeout=TIMEOUT_SECONDS, env=env).returncode
+        return process.wait(timeout=bound)
     except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
         return None
+    finally:
+        finished.set()
 
 
 class PytestTrial:
@@ -376,14 +408,16 @@ class PytestTrial:
     them: failed if any failed, finished only when every one did.
     """
 
-    def __init__(self, root: Path):
-        self._root = root
+    def __init__(self, root: Path, bound: float = TIMEOUT_SECONDS, stop: threading.Event | None = None):
+        self._root, self._bound, self._stop = root, bound, stop
 
     def run(self, mutant, tests: tuple, groups: tuple = ()) -> mutate.Results:
+        if not tests:
+            return mutate.Results()          # pytest given nothing to run runs everything it can find, which is not nothing
         with tempfile.TemporaryDirectory() as scratch:
             record = Path(scratch) / "outcomes.tsv"
             record.touch()
-            status = _pytest(tests, self._root, outcomes=record, groups=groups)
+            status = _pytest(tests, self._root, outcomes=record, groups=groups, bound=self._bound, stop=self._stop)
             seen = _read(record)
         return _results(tests, seen, status)
 
