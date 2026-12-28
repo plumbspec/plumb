@@ -2,6 +2,30 @@
 
 What each release gives you, and what to change to take it.
 
+## Unreleased — a project folder that is not there is refused by name
+
+Naming a folder that does not exist with `--project` ended in a `FileNotFoundError` traceback from
+inside the standard library: no folder named, and nothing to say the folder was the trouble.
+
+**A `--project` that is not a folder is refused, naming it, before anything runs.** The refusal is one
+line on stderr, nothing is printed ahead of it, and the exit status is 2, as for any launch that cannot
+happen:
+
+```
+plumb: /work/no-such-place is not a folder — --project names the project's folder
+```
+
+It is the same for every command that takes the option, and for a file where a folder is named:
+
+- `plumb board --project /work/no-such-place` and `plumb board --project /work/plumb.toml`
+- `plumb init --project /work/no-such-place`
+- `plumb session --project /work/no-such-place start`
+- `plumb session --project /work/no-such-place wrap-up --next … --ref … --context …`
+
+Without `--project`, a command works in the folder it is run from, as before.
+
+**What to change.** Nothing.
+
 ## 0.12.1 — an interrupted run ends everything it started, however its processes are related
 
 An interrupted run now stops every process it started on Windows as well as elsewhere. 0.12.0 was
