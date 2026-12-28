@@ -37,11 +37,14 @@ import os
 import subprocess
 import sys
 import time
+import tokenize
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
 
-from plumb.adapters.python.mutants import Mutant, mutants, site_count
+from plumb.adapters.python import mutants as rules
+from plumb.adapters.python.mutants import site_count
+from plumb.core import mutate
 from plumb.adapters.python.surface import ProductionSurface
 from plumb.core.manifest import Manifest, Mutation, Survivor
 
@@ -139,7 +142,7 @@ def plan(story: str, tests: tuple[str, ...], wired_by_test: dict[str, tuple[str,
         story=story,
         tests=tests,
         targets=targets,
-        mutants=sum(site_count(t.path.read_text(), module=t.module, scope=t.qualnames)
+        mutants=sum(site_count(_source(t.path), module=t.module, scope=t.qualnames)
                     for t in targets),
     )
 
@@ -158,19 +161,16 @@ def run(one: Plan, root: Path | str | None = None) -> Mutation | None:
     if not one.runnable:
         return None
     at = Path(root) if root is not None else Path.cwd()
-    killed, survivors = 0, []
+    files, found = {}, []
     for target in one.targets:
-        for mutant in mutants(target.path.read_text(), module=target.module,
-                              scope=target.qualnames):
-            if _noticed(mutant, target.path, one.tests, at):
-                killed += 1
-            else:
-                # Named, because the reader's next move differs per survivor (`dev07-2-4-ur3`).
-                # `reached` stays unreported: this pass does not probe whether the mutated
-                # expression was evaluated, and saying nothing is not a claim it was.
-                survivors.append(Survivor(operator=mutant.operator, where=mutant.where,
-                                          file=_relative(target.path, at), line=mutant.line))
-    return Mutation(total=one.mutants, killed=killed, survivors=tuple(survivors))
+        name = _relative(target.path, at)
+        files[name] = target
+        found += rules.sites(_source(target.path), module=target.module, scope=target.qualnames, file=name)
+    # The rules, the order, the tally and the putting back are the core's (`plumb.core.mutate`); what this
+    # adapter brings is the file a mutant is written to and the interpreter that runs the tests against it. A
+    # survivor is named for the reader's next move (`dev07-2-4-ur3`), and `reached` stays unreported: this pass does
+    # not probe whether the mutated expression was evaluated, and saying nothing is not a claim it was.
+    return mutate.Run(found, FileRealiser(files, at), PytestTrial(at)).run(one.tests).mutation
 
 
 def _relative(path: Path, root: Path) -> str:
@@ -267,7 +267,7 @@ def _process_floor(tests: tuple[str, ...], root: Path) -> float:
     with the project — the direction that turns a warning into a surprise.
     """
     started = time.perf_counter()
-    _failed((*tests, "--collect-only", "--no-header"), root)
+    PytestTrial(root).run(None, (*tests, "--collect-only", "--no-header"))
     return time.perf_counter() - started
 
 
@@ -276,10 +276,18 @@ def _process_floor(tests: tuple[str, ...], root: Path) -> float:
 RESCUE = ".plumb-mutation-rescue"
 
 
-def _noticed(mutant: Mutant, path: Path, tests: tuple[str, ...], root: Path) -> bool:
-    """Write the mutant, run the citing tests, put the file back.
+def _source(path: Path) -> str:
+    """A module's text, read as the file says it is encoded: a byte-order mark is not source, and a file that declares
+    another encoding is not the platform's default (``dev07-2-3-sr10``). A mutant is written back as UTF-8, which is
+    what a rendering with no declaration is."""
+    with tokenize.open(path) as handle:
+        return handle.read()
 
-    The original is restored in a ``finally``, which covers every failure Python can raise — but
+
+class FileRealiser:
+    """Writes a mutant to the file it is a mutant of, and puts the file back.
+
+    The original is restored in a ``finally`` by the run, which covers every failure Python can raise — but
     not the process being killed, and mutation runs are long enough that being killed is a normal
     way for one to end. So the original is also written to disk (:data:`RESCUE`) *before* the
     mutant goes down, and only removed once the file is whole again. A run that dies mid-mutant
@@ -290,15 +298,54 @@ def _noticed(mutant: Mutant, path: Path, tests: tuple[str, ...], root: Path) -> 
     In-place mutation buys the thing that matters — the tests run against the project exactly as
     it is, with its own imports, plugins and configuration — and this is its price, paid openly.
     """
-    original = path.read_bytes()
-    rescue = root / RESCUE
-    rescue.write_bytes(str(path).encode() + b"\n" + original)
-    try:
-        path.write_text(mutant.source)
-        return _failed(tests, root)
-    finally:
-        path.write_bytes(original)
-        rescue.unlink(missing_ok=True)
+
+    def __init__(self, targets: dict, root: Path):
+        self._targets, self._root = targets, root
+
+    def realise(self, mutation: mutate.Mutation) -> "_FileMutant":
+        target = self._targets[mutation.site.file]
+        text = rules.render(_source(target.path), module=target.module, scope=target.qualnames, mutation=mutation)
+        return _FileMutant(mutation, target.path, text, self._root / RESCUE)
+
+
+class _FileMutant:
+    def __init__(self, mutation: mutate.Mutation, path: Path, text: str, rescue: Path):
+        self.mutation, self._path, self._text, self._rescue = mutation, path, text, rescue
+        self._original: bytes | None = None
+
+    def apply(self) -> None:
+        self._original = self._path.read_bytes()
+        self._rescue.write_bytes(str(self._path).encode() + b"\n" + self._original)
+        self._path.write_text(self._text, encoding="utf-8")
+
+    def revert(self) -> None:
+        """The file's own bytes, whatever its encoding and its line endings (``dev07-2-3-sr10``)."""
+        if self._original is None:
+            return
+        self._path.write_bytes(self._original)
+        self._rescue.unlink(missing_ok=True)
+
+
+class PytestTrial:
+    """Runs the citing tests against a mutant in a fresh interpreter.
+
+    A subprocess because the mutant has to be *imported*, and this process already holds the original module object.
+    """
+
+    def __init__(self, root: Path):
+        self._root = root
+
+    def run(self, mutant, tests: tuple[str, ...]) -> mutate.Verdict:
+        try:
+            completed = subprocess.run(
+                [sys.executable, "-m", "pytest", *tests, "-x", "-q", "-p", "no:cacheprovider"],
+                cwd=self._root, capture_output=True, timeout=TIMEOUT_SECONDS,
+                # A cached .pyc keyed to the original would be a mutant that never ran.
+                env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            )
+        except subprocess.TimeoutExpired:
+            return mutate.Verdict(mutate.Outcome.TIMEOUT)
+        return mutate.Verdict(mutate.Outcome.KILLED if completed.returncode != 0 else mutate.Outcome.SURVIVED)
 
 
 class InterruptedRun(RuntimeError):
@@ -330,18 +377,3 @@ def restore(root: Path | str | None = None) -> Path | None:
     path.write_bytes(original)
     rescue.unlink()
     return path
-
-
-def _failed(args: tuple[str, ...], root: Path) -> bool:
-    """Run pytest in a fresh interpreter. A subprocess because the mutant has to be *imported*,
-    and this process already holds the original module object."""
-    try:
-        completed = subprocess.run(
-            [sys.executable, "-m", "pytest", *args, "-x", "-q", "-p", "no:cacheprovider"],
-            cwd=root, capture_output=True, timeout=TIMEOUT_SECONDS,
-            # A cached .pyc keyed to the original would be a mutant that never ran.
-            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
-        )
-    except subprocess.TimeoutExpired:
-        return True
-    return completed.returncode != 0
