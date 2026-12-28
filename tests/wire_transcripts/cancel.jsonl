@@ -1,0 +1,13 @@
+{"send": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocol": 1, "root": "$root", "client": {"name": "plumb"}}}}
+{"expect": {"jsonrpc": "2.0", "id": 1, "result": {"protocol": 1, "worker": {"name": "*", "language": "*"}, "capabilities": {"instructions": "*", "concurrency": 1}}}}
+{"send": {"jsonrpc": "2.0", "id": 2, "method": "mutant.prepare", "params": {"mutation": "$mutation"}}}
+{"expect": {"jsonrpc": "2.0", "id": 2, "result": {"built": true, "mutant": "*"}}}
+{"send": {"jsonrpc": "2.0", "id": 3, "method": "mutant.apply", "params": {"mutant": "$handle"}}}
+{"expect": {"jsonrpc": "2.0", "id": 3, "result": {}}}
+{"send": {"jsonrpc": "2.0", "id": 4, "method": "mutant.trial", "params": {"mutant": "$handle", "tests": ["$slow"]}}}
+{"send": {"jsonrpc": "2.0", "method": "cancel", "params": {"id": 4}}}
+{"expect": {"jsonrpc": "2.0", "id": 4, "error": {"code": -32800, "message": "*"}}}
+{"send": {"jsonrpc": "2.0", "id": 5, "method": "mutant.revert", "params": {"mutant": "$handle"}}}
+{"expect": {"jsonrpc": "2.0", "id": 5, "result": {}}}
+{"send": {"jsonrpc": "2.0", "id": 6, "method": "shutdown"}}
+{"expect": {"jsonrpc": "2.0", "id": 6, "result": {}}}

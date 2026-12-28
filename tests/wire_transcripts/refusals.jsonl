@@ -1,0 +1,22 @@
+{"send": {"jsonrpc": "2.0", "id": 1, "method": "sites", "params": {"scope": []}}}
+{"expect": {"jsonrpc": "2.0", "id": 1, "error": {"code": -32002, "message": "*"}}}
+{"send": {"jsonrpc": "2.0", "id": "two", "method": "mutant.teleport", "params": {}}}
+{"expect": {"jsonrpc": "2.0", "id": "two", "error": {"code": -32002, "message": "*"}}}
+{"send": {"jsonrpc": "2.0", "id": 3, "method": "initialize", "params": {"protocol": 1, "root": "/there/is/no/such/folder"}}}
+{"expect": {"jsonrpc": "2.0", "id": 3, "error": {"code": -32602, "message": "*"}}}
+{"send": {"jsonrpc": "2.0", "id": 4, "method": "initialize", "params": {"protocol": 1, "root": "$root"}}}
+{"expect": {"jsonrpc": "2.0", "id": 4, "result": {"protocol": 1, "worker": {"name": "*", "language": "*"}, "capabilities": {"instructions": "*", "concurrency": 1}}}}
+{"send": {"jsonrpc": "2.0", "id": 5, "method": "mutant.teleport", "params": {}}}
+{"expect": {"jsonrpc": "2.0", "id": 5, "error": {"code": -32601, "message": "*"}}}
+{"send": {"jsonrpc": "2.0", "id": 6, "method": "sites", "params": {}}}
+{"expect": {"jsonrpc": "2.0", "id": 6, "error": {"code": -32602, "message": "*"}}}
+{"send": {"jsonrpc": "2.0", "id": 7, "method": "mutant.prepare", "params": {"mutation": "$teleport"}}}
+{"expect": {"jsonrpc": "2.0", "id": 7, "error": {"code": -32602, "message": "*"}}}
+{"send": {"jsonrpc": "2.0", "id": 8, "method": "mutant.apply", "params": {"mutant": "never-issued"}}}
+{"expect": {"jsonrpc": "2.0", "id": 8, "error": {"code": -32602, "message": "*"}}}
+{"send": {"jsonrpc": "2.0", "id": 9, "method": "mutant.revert", "params": {"mutant": "never-issued"}}}
+{"expect": {"jsonrpc": "2.0", "id": 9, "result": {}}}
+{"send": {"jsonrpc": "2.0", "id": 10, "method": "initialize", "params": {"protocol": 1, "root": "$root"}}}
+{"expect": {"jsonrpc": "2.0", "id": 10, "error": {"code": -32600, "message": "*"}}}
+{"send": {"jsonrpc": "2.0", "id": 11, "method": "shutdown"}}
+{"expect": {"jsonrpc": "2.0", "id": 11, "result": {}}}

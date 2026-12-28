@@ -1,0 +1,6 @@
+{"send": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocol": 1, "root": "$root", "client": {"name": "plumb"}}}}
+{"expect": {"jsonrpc": "2.0", "id": 1, "result": {"protocol": 1, "worker": {"name": "*", "language": "*"}, "capabilities": {"instructions": "*", "concurrency": 1}}}}
+{"send": {"jsonrpc": "2.0", "id": 2, "method": "mutant.prepare", "params": {"mutation": "$unbuildable"}}}
+{"expect": {"jsonrpc": "2.0", "id": 2, "result": {"built": false, "reason": "?"}}}
+{"send": {"jsonrpc": "2.0", "id": 3, "method": "shutdown"}}
+{"expect": {"jsonrpc": "2.0", "id": 3, "result": {}}}
