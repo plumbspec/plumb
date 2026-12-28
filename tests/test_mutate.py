@@ -19,87 +19,22 @@ from __future__ import annotations
 
 import ast
 from dataclasses import replace
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
 
+from mutation_doubles import (Log, Mutant, Realiser, Trial, branch, by_operator, comparison, hanging_at, killed,
+                              returning, story, survived, unbuildable)
 from plumb.core import mutate
 from plumb.core.manifest import Mutation, Survivor
-from plumb.core.mutate import (Factory, Kind, Outcome, Relation, Returned, Run, Site, Verdict,
+from plumb.core.mutate import (Factory, Kind, Relation, Results, Returned, Session, Site,
                                FLIP_COMPARISON, NEGATE_BRANCH, SWAP_RETURN)
 
 SRC = Path(mutate.__file__).parent
 
 #: The rules and the run are what `dev07-2-3` asks of every mutant; the plan, the score and the scope are the other three.
 pytestmark = pytest.mark.proves("dev07-2-3", depth="unit")
-
-
-# ---- the stand-ins ---------------------------------------------------------------------------------
-
-
-def comparison(relation=Relation.LT, *, line=1, position=0, member="m"):
-    return Site(Kind.COMPARISON, member=member, file="f", line=line, position=position, relation=relation)
-
-
-def branch(*, binds=False, line=1, position=0, member="m"):
-    return Site(Kind.BRANCH, member=member, file="f", line=line, position=position, binds=binds)
-
-
-def returning(returned, *, line=1, position=0, member="m"):
-    return Site(Kind.RETURN, member=member, file="f", line=line, position=position, returned=returned)
-
-
-class Log:
-    """Everything the engine asked of the adapter, in order."""
-
-    def __init__(self):
-        self.events = []
-
-    def kinds(self):
-        return [e[0] for e in self.events]
-
-
-class Mutant:
-    def __init__(self, log, mutation):
-        self.log, self.mutation = log, mutation
-
-    def apply(self):
-        self.log.events.append(("apply", self.mutation.id))
-
-    def revert(self):
-        self.log.events.append(("revert", self.mutation.id))
-
-
-class Realiser:
-    def __init__(self, log):
-        self.log = log
-
-    def realise(self, mutation):
-        self.log.events.append(("realise", mutation.id))
-        return Mutant(self.log, mutation)
-
-
-class Trial:
-    """A trial that answers by operator, or by what a test says; records what it was asked."""
-
-    def __init__(self, log, answers=None, default=Outcome.KILLED, raises=None):
-        self.log, self.answers, self.default, self.raises = log, answers or {}, default, raises
-        self.asked = []
-
-    def run(self, mutant, tests):
-        self.log.events.append(("run", mutant.mutation.id))
-        self.asked.append((mutant.mutation.id, tests))
-        if self.raises:
-            raise self.raises
-        answer = self.answers.get(mutant.mutation.operator, self.default)
-        return answer if isinstance(answer, Verdict) else Verdict(answer)
-
-
-def run_of(sites, *, tests=("t1",), answers=None, default=Outcome.KILLED, raises=None, can=None):
-    log = Log()
-    trial = Trial(log, answers, default, raises)
-    run = Run(sites, Realiser(log), trial, can=can) if can else Run(sites, Realiser(log), trial)
-    return run, log, trial, tests
 
 
 # ---- a relation owns its negation ---------------------------------------------------------------------------
@@ -212,59 +147,66 @@ def test_no_sites_make_no_mutations():
 # ---- the plan costs the pass before any of it runs --------------------------------------------------------------------------
 
 
+def solo(sites, *, tests=("t1",), answer=killed, raises=None, can=None):
+    """One story that drove every site, run alone: what a story's pass was before stories shared mutants."""
+    log = Log()
+    trial = Trial(log, answer, raises)
+    one = story("S", tests, *{site.member for site in sites} or {"m"})
+    session = Session(sites, Realiser(log), trial, can=can) if can else Session(sites, Realiser(log), trial)
+    return SimpleNamespace(session=session, log=log, trial=trial, story=one, tests=tests,
+                                  run=lambda: session.run([one])["S"])
+
+
 @pytest.mark.proves("dev07-2-2", depth="unit")
 def test_the_plan_counts_the_mutants_from_the_sites_alone():
-    run, log, _, tests = run_of([comparison(), branch(position=1), returning(Returned.OTHER, position=2)])
-    plan = run.plan(tests)
+    one = solo([comparison(), branch(position=1), returning(Returned.OTHER, position=2)])
+    plan = one.session.plan(one.story)
     assert (plan.mutants, plan.tests) == (3, 1) and plan.runnable
-    assert log.events == [], "counting is one parse, never the generation of a mutant (`dev07-2-2-sr1`)"
+    assert one.log.events == [], "counting is one parse, never the generation of a mutant (`dev07-2-2-sr1`)"
 
 
 @pytest.mark.proves("dev07-2-1", depth="unit")
 @pytest.mark.parametrize("sites, tests", [([], ("t",)), ([comparison()], ())])
 def test_a_plan_without_tests_or_without_mutants_is_not_runnable(sites, tests):
-    run, *_ = run_of(sites)
-    assert not run.plan(tests).runnable
+    one = solo(sites, tests=tests)
+    assert not one.session.plan(one.story).runnable
 
 
 # ---- the run: every mutant is applied alone, tried by the citing tests, and put back ---------------------------------------
 
 
 def test_each_mutant_is_realised_applied_tried_and_reverted_before_the_next_begins():
-    run, log, trial, tests = run_of([comparison(position=0), branch(position=1)])
-    run.run(tests)
-    assert log.kinds() == ["realise", "apply", "run", "revert", "realise", "apply", "run", "revert"]
+    one = solo([comparison(position=0), branch(position=1)])
+    one.run()
+    assert one.log.kinds() == ["realise", "apply", "run", "revert", "realise", "apply", "run", "revert"]
 
 
 def test_every_citing_test_is_handed_to_each_trial():
-    run, _, trial, _ = run_of([comparison(), branch(position=1)])
-    run.run(("a", "b", "c"))
-    assert [t for _, t in trial.asked] == [("a", "b", "c"), ("a", "b", "c")]
+    one = solo([comparison(), branch(position=1)], tests=("a", "b", "c"))
+    one.run()
+    assert [t for _, t, _ in one.trial.asked] == [("a", "b", "c"), ("a", "b", "c")]
 
 
 @pytest.mark.proves("dev07-2-4", depth="unit")
 def test_a_mutant_no_test_noticed_is_a_survivor_and_is_named_where_it_was():
-    run, *_ , tests = run_of([comparison(line=7, member="Cart#total")], default=Outcome.SURVIVED)
-    done = run.run(tests)
-    assert done.mutation == Mutation(1, 0, (Survivor("flip-comparison", "Cart#total", "f", 7, None),))
+    one = solo([comparison(line=7, member="Cart#total")], answer=survived)
+    assert one.run().mutation == Mutation(1, 0, (Survivor("flip-comparison", "Cart#total", "f", 7, None),))
 
 
 def test_a_mutant_a_test_noticed_is_killed_and_named_nowhere():
-    run, *_ , tests = run_of([comparison()], default=Outcome.KILLED)
-    assert run.run(tests).mutation == Mutation(1, 1, ())
+    assert solo([comparison()], answer=killed).run().mutation == Mutation(1, 1, ())
 
 
 def test_a_run_that_does_not_finish_inside_its_bound_counts_as_killed():
     """Tests that never complete against broken code are the opposite of passing over it unmoved (`dev07-2-3-ur2`)."""
-    run, *_ , tests = run_of([comparison()], default=Outcome.TIMEOUT)
-    assert run.run(tests).mutation == Mutation(1, 1, ())
+    assert solo([comparison()], answer=hanging_at("t1")).run().mutation == Mutation(1, 1, ())
 
 
 def test_a_mutant_the_project_cannot_build_is_neither_killed_nor_survived_and_is_in_no_total():
     """No test ran, so none could notice it (`dev07-2-3-sr06`)."""
-    run, *_ , tests = run_of([comparison(position=0), branch(position=1), returning(Returned.OTHER, position=2)],
-                             answers={NEGATE_BRANCH: Outcome.INVALID, SWAP_RETURN: Outcome.SURVIVED})
-    done = run.run(tests)
+    one = solo([comparison(position=0), branch(position=1), returning(Returned.OTHER, position=2)],
+               answer=by_operator({NEGATE_BRANCH: unbuildable, SWAP_RETURN: survived}))
+    done = one.run()
     assert done.mutation.total == 2 and done.mutation.killed == 1 and len(done.mutation.survivors) == 1
     assert done.left_out == 1, "and the run says how many it left out"
 
@@ -272,22 +214,21 @@ def test_a_mutant_the_project_cannot_build_is_neither_killed_nor_survived_and_is
 @pytest.mark.proves("dev07-2-4", depth="unit")
 def test_a_story_whose_every_mutant_cannot_be_built_reports_nothing_and_never_a_zero():
     """`dev07-2-4-ur8`."""
-    run, *_ , tests = run_of([comparison(), branch(position=1)], default=Outcome.INVALID)
-    done = run.run(tests)
+    done = solo([comparison(), branch(position=1)], answer=unbuildable).run()
     assert done.mutation is None and done.left_out == 2
 
 
 @pytest.mark.proves("dev07-2-4", depth="unit")
 def test_a_story_with_nothing_wired_reports_nothing_at_all_and_runs_nothing():
     """A score out of zero reads like an answer (`dev07-2-1-ur5`)."""
-    run, log, *_ , tests = run_of([])
-    done = run.run(tests)
-    assert done.mutation is None and done.left_out == 0 and log.events == []
+    one = solo([])
+    done = one.run()
+    assert done.mutation is None and done.left_out == 0 and one.log.events == []
 
 
 def test_a_story_with_no_passing_citing_tests_runs_nothing():
-    run, log, *_ = run_of([comparison()])
-    assert run.run(()).mutation is None and log.events == []
+    one = solo([comparison()], tests=())
+    assert one.run().mutation is None and one.log.events == []
 
 
 # ---- reach: a survivor nobody reached is said apart from one nobody noticed ---------------------------------------------------
@@ -295,32 +236,24 @@ def test_a_story_with_no_passing_citing_tests_runs_nothing():
 
 @pytest.mark.proves("dev07-2-4", depth="unit")
 def test_what_the_trial_saw_of_a_survivors_reach_is_carried_onto_it():
-    run, *_ , tests = run_of([comparison(position=0), comparison(position=1, line=2)],
-                             default=Verdict(Outcome.SURVIVED, reached=False))
-    survivors = run.run(tests).mutation.survivors
-    assert [s.reached for s in survivors] == [False, False]
+    one = solo([comparison(position=0), comparison(position=1, line=2)],
+               answer=lambda m, tests: Results(reached=frozenset()))
+    assert [s.reached for s in one.run().mutation.survivors] == [False, False]
 
 
 @pytest.mark.proves("dev07-2-4", depth="unit")
 def test_a_reach_nobody_measured_is_not_reported_and_the_unreached_count_says_so():
     """A zero there would claim every survivor was reached (`dev07-2-4-ur7`)."""
-    run, *_ , tests = run_of([comparison()], default=Verdict(Outcome.SURVIVED))
-    done = run.run(tests).mutation
+    done = solo([comparison()], answer=survived).run().mutation
     assert done.survivors[0].reached is None and done.unreached is None
 
 
 @pytest.mark.proves("dev07-2-4", depth="unit")
 def test_survivors_that_were_all_measured_give_the_count_of_those_no_test_reached():
-    answers = iter([Verdict(Outcome.SURVIVED, reached=True), Verdict(Outcome.SURVIVED, reached=False)])
-    log = Log()
-
-    class Alternating(Trial):
-        def run(self, mutant, tests):
-            super().run(mutant, tests)
-            return next(answers)
-
-    run = Run([comparison(position=0), comparison(position=1)], Realiser(log), Alternating(log))
-    assert run.run(("t",)).mutation.unreached == 1
+    answers = iter([Results(reached=frozenset({"t"})), Results(reached=frozenset())])
+    one = solo([comparison(position=0), comparison(position=1)], tests=("t",),
+               answer=lambda m, tests: next(answers))
+    assert one.run().mutation.unreached == 1
 
 
 # ---- the working tree is always put back --------------------------------------------------------------------------------------
@@ -329,10 +262,10 @@ def test_survivors_that_were_all_measured_give_the_count_of_those_no_test_reache
 @pytest.mark.parametrize("failure", [RuntimeError("the runner died"), KeyboardInterrupt()])
 def test_a_mutant_is_reverted_however_its_trial_ended_and_nothing_after_it_runs(failure):
     """An interrupt stops the process that is mutating and puts the original back (`dev07-2-3-ur4`)."""
-    run, log, *_ , tests = run_of([comparison(position=0), branch(position=1)], raises=failure)
+    one = solo([comparison(position=0), branch(position=1)], raises=failure)
     with pytest.raises(type(failure)):
-        run.run(tests)
-    assert log.kinds() == ["realise", "apply", "run", "revert"]
+        one.run()
+    assert one.log.kinds() == ["realise", "apply", "run", "revert"]
 
 
 def test_a_mutant_that_could_not_be_applied_is_not_reverted_as_if_it_had_been():
@@ -351,15 +284,15 @@ def test_a_mutant_that_could_not_be_applied_is_not_reverted_as_if_it_had_been():
             return Broken(self.log, mutation)
 
     with pytest.raises(OSError):
-        Run([comparison()], BrokenRealiser(log), Trial(log)).run(("t",))
+        Session([comparison()], BrokenRealiser(log), Trial(log)).run([story("S", ("t",), "m")])
     assert log.kinds() == ["apply", "revert"], "a half-applied write is put back too"
 
 
 def test_a_mutant_is_never_applied_while_another_is_applied():
-    run, log, *_ , tests = run_of([comparison(position=i) for i in range(5)], default=Outcome.SURVIVED)
-    run.run(tests)
+    one = solo([comparison(position=i) for i in range(5)], answer=survived)
+    one.run()
     depth = 0
-    for kind in log.kinds():
+    for kind in one.log.kinds():
         depth += {"apply": 1, "revert": -1}.get(kind, 0)
         assert depth in (0, 1)
 

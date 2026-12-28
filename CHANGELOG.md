@@ -2,6 +2,29 @@
 
 What each release gives you, and what to change to take it.
 
+## Unreleased — a mutant several stories share is run once
+
+Mutation ran each story on its own. A function the tests of thirty stories drive was mutated, built and tried thirty
+times, and the price announced beforehand added the thirty counts together.
+
+**A mutant that more than one story scopes is run once, against every test citing any of those stories, and each story
+is scored from its own tests alone.** A story's score is what it would be were it the only story in the run, whatever
+the others' tests pass, fail or hang on:
+
+- two stories drive `double()`; one test checks its result and the other only calls it. The mutants of `double()` are
+  each run once, with both tests. The first story kills them and the second does not, as each would alone.
+- a test of one story hangs against a mutant. It counts as killed for the story that owns that test and for no other: a
+  test of another story that had not begun is run again, without the one that hung, and keeps its own result.
+- a run stops once every story that shares the mutant has a test that failed against it, as it always stopped at the
+  first failure of a lone story.
+
+**The price counts a shared mutant once.** `mutation: 8 mutants over 2 stories — at least …` names the mutants that will
+run. Where stories overlap it is smaller than the stories' own prices added together, and a story's own price is still
+what it would cost alone.
+
+**What to change.** Nothing. Scores are unchanged; a pass over stories that overlap is shorter, and the number it
+announces is lower.
+
 ## Unreleased — a project folder that is not there is refused by name
 
 Naming a folder that does not exist with `--project` ended in a `FileNotFoundError` traceback from

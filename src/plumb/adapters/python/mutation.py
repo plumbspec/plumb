@@ -33,16 +33,19 @@ cost above, which is why it is worth naming rather than quietly omitting.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
 import time
+import tempfile
 import tokenize
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
 
 from plumb.adapters.python import mutants as rules
+from plumb.adapters.python import outcomes as outcomes_module
 from plumb.adapters.python.mutants import site_count
 from plumb.core import mutate
 from plumb.adapters.python.surface import ProductionSurface
@@ -148,7 +151,8 @@ def plan(story: str, tests: tuple[str, ...], wired_by_test: dict[str, tuple[str,
 
 
 def run(one: Plan, root: Path | str | None = None) -> Mutation | None:
-    """Run every mutant in the plan against every citing test, and score it (``dev07-2-3``).
+    """Run every mutant in the plan against every citing test, and score it (``dev07-2-3``): one story's pass, which is a
+    session of one.
 
     ``None`` is *not reported* rather than a pass (``dev07-3-3``): a story whose tests drove nothing
     wired, or drove code with no mutable site in it, was never asked the question. A score of
@@ -160,17 +164,31 @@ def run(one: Plan, root: Path | str | None = None) -> Mutation | None:
     """
     if not one.runnable:
         return None
-    at = Path(root) if root is not None else Path.cwd()
+    session, stories = _session({one.story: one}, Path(root) if root is not None else Path.cwd())
+    return session.run(stories)[one.story].mutation
+
+
+def _session(plans: dict, at: Path) -> tuple:
+    """One session over every runnable story: the sites of the union of what they scope, found once, and the stories.
+
+    The rules, the order, the tally and the putting back are the core's (:mod:`plumb.core.mutate`); what this adapter
+    brings is the file a mutant is written to and the interpreter that runs the tests against it. A survivor is named for
+    the reader's next move (``dev07-2-4-ur3``), and ``reached`` stays unreported: this pass does not probe whether the
+    mutated expression was evaluated, and saying nothing is not a claim it was.
+    """
+    scoped: dict = {}
+    for one in plans.values():
+        if one.runnable:
+            for target in one.targets:
+                scoped.setdefault(target.path, (target.module, set()))[1].update(target.qualnames)
     files, found = {}, []
-    for target in one.targets:
-        name = _relative(target.path, at)
-        files[name] = target
-        found += rules.sites(_source(target.path), module=target.module, scope=target.qualnames, file=name)
-    # The rules, the order, the tally and the putting back are the core's (`plumb.core.mutate`); what this
-    # adapter brings is the file a mutant is written to and the interpreter that runs the tests against it. A
-    # survivor is named for the reader's next move (`dev07-2-4-ur3`), and `reached` stays unreported: this pass does
-    # not probe whether the mutated expression was evaluated, and saying nothing is not a claim it was.
-    return mutate.Run(found, FileRealiser(files, at), PytestTrial(at)).run(one.tests).mutation
+    for path, (module, qualnames) in sorted(scoped.items()):
+        name = _relative(path, at)
+        files[name] = Target(path=path, module=module, qualnames=tuple(sorted(qualnames)))
+        found += rules.sites(_source(path), module=module, scope=files[name].qualnames, file=name)
+    stories = [mutate.Story(sid, one.tests, frozenset(f"{t.module}:{q}" for t in one.targets for q in t.qualnames))
+               for sid, one in sorted(plans.items()) if one.runnable]
+    return mutate.Session(found, FileRealiser(files, at), PytestTrial(at)), stories
 
 
 def _relative(path: Path, root: Path) -> str:
@@ -195,33 +213,34 @@ def fill(manifest: Manifest, wired_by_test: dict[str, tuple[str, ...]],
     plans = {sid: plan(sid, tuple(sorted({c.test for c in story.citations if c.ran_and_passed})),
                        wired_by_test, surface)
              for sid, story in manifest.stories.items()}
-    _announce(plans, root, report)
+    at = Path(root) if root is not None else Path.cwd()
+    session, stories = _session(plans, at)
+    _announce(plans, at, report, session.distinct(stories))
 
-    # Two stories cited by the same tests over the same code face the same mutants and must get
-    # the same score, so running them twice buys nothing. Stories cluster this way in practice —
-    # one end-to-end test commonly cites five — and at one test run per mutant the saving is the
-    # difference between a pass somebody starts and one they abandon.
-    scored, seen, started = {}, {}, time.perf_counter()
+    # Stories overlap: a helper is driven by the tests of thirty of them, and at one test run per mutant, building
+    # its mutants thirty times is the difference between a pass somebody starts and one they abandon. A mutant several
+    # stories scope is run once, over every test that could notice it, and each story is read back from its own
+    # tests alone (``dev07-2-3-sr11``) — so a story scores what it would were it the only one in the run.
+    started, counted = time.perf_counter(), [0]
     # Counted over the stories that will be mutated, not every story cited: one whose tests drove
     # nothing wired is never run, and a counter that stops short of its denominator reads as a run
     # that died part-way.
-    mutated = [sid for sid, one in sorted(plans.items()) if one.runnable]
-    for sid, one in sorted(plans.items()):
-        shape = (one.tests, one.targets)
-        if shape not in seen:
-            seen[shape] = run(one, root)
-        scored[sid] = seen[shape]
-        if report and one.runnable:
-            report(f"  [{mutated.index(sid) + 1}/{len(mutated)}] {sid}: "
-                   f"{scored[sid].killed}/{scored[sid].total} killed "
+
+    def told(sid: str, done) -> None:
+        counted[0] += 1
+        if report and done.mutation:
+            report(f"  [{counted[0]}/{len(stories)}] {sid}: {done.mutation.killed}/{done.mutation.total} killed "
                    f"({time.perf_counter() - started:.0f}s elapsed)")
+
+    scored = session.run(stories, finished=told)
     return replace(manifest, stories={
-        sid: replace(story, mutation=scored[sid]) for sid, story in manifest.stories.items()
+        sid: replace(story, mutation=scored[sid].mutation if sid in scored else None)
+        for sid, story in manifest.stories.items()
     })
 
 
 def _announce(plans: dict[str, Plan], root: Path | str | None,
-              report: Callable[[str], None] | None) -> None:
+              report: Callable[[str], None] | None, distinct: int | None = None) -> None:
     """Say what this will cost before it is spent, in units measured on this machine.
 
     A floor rather than a forecast, and labelled as one: it is the count times the cost of
@@ -231,7 +250,8 @@ def _announce(plans: dict[str, Plan], root: Path | str | None,
     """
     if report is None:
         return
-    total = sum(p.mutants for p in plans.values())
+    # Each mutant once, however many stories scope it (``dev07-2-2-sr3``); a lone story's own count is the sum.
+    total = sum(p.mutants for p in plans.values()) if distinct is None else distinct
     runnable = [p for p in plans.values() if p.runnable]
     if not total:
         report("mutation: nothing to mutate — no story drove code under a declared entry point")
@@ -267,7 +287,7 @@ def _process_floor(tests: tuple[str, ...], root: Path) -> float:
     with the project — the direction that turns a warning into a surprise.
     """
     started = time.perf_counter()
-    PytestTrial(root).run(None, (*tests, "--collect-only", "--no-header"))
+    _pytest((*tests, "--collect-only", "--no-header"), root)
     return time.perf_counter() - started
 
 
@@ -326,26 +346,77 @@ class _FileMutant:
         self._rescue.unlink(missing_ok=True)
 
 
-class PytestTrial:
-    """Runs the citing tests against a mutant in a fresh interpreter.
+def _pytest(args: tuple, root: Path, *, outcomes: Path | None = None, groups: tuple = ()) -> int | None:
+    """Run pytest in a fresh interpreter, and say how it ended: its exit status, or ``None`` where it reached the bound.
 
-    A subprocess because the mutant has to be *imported*, and this process already holds the original module object.
+    A subprocess because a mutant has to be *imported*, and this process already holds the original module object. The
+    recorder plugin is loaded only when there is somewhere to write what it sees.
+    """
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}   # a cached .pyc keyed to the original would be a mutant that never ran
+    command = [sys.executable, "-m", "pytest", *args, "-q", "-p", "no:cacheprovider"]
+    if outcomes is not None:
+        # After the project's own path, so its modules are never shadowed by the tool's.
+        here = str(Path(__file__).resolve().parents[3])
+        env["PYTHONPATH"] = os.pathsep.join(p for p in (env.get("PYTHONPATH"), here) if p)
+        env[outcomes_module.OUTCOMES] = str(outcomes)
+        env[outcomes_module.GROUPS] = json.dumps([list(group) for group in groups])
+        command += ["-p", "plumb.adapters.python.outcomes"]
+    try:
+        return subprocess.run(command, cwd=root, capture_output=True, timeout=TIMEOUT_SECONDS, env=env).returncode
+    except subprocess.TimeoutExpired:
+        return None
+
+
+class PytestTrial:
+    """Runs the citing tests against a mutant, and reports what each of them did.
+
+    A test is *noticed* when it failed, *unfinished* when the run reached its bound while it was running, *unstarted*
+    when the run ended before it began — because the bound was reached, or because every story already had its kill —
+    and otherwise it passed. A test id that names several (a parametrized test, a class, a file) is judged by all of
+    them: failed if any failed, finished only when every one did.
     """
 
     def __init__(self, root: Path):
         self._root = root
 
-    def run(self, mutant, tests: tuple[str, ...]) -> mutate.Verdict:
-        try:
-            completed = subprocess.run(
-                [sys.executable, "-m", "pytest", *tests, "-x", "-q", "-p", "no:cacheprovider"],
-                cwd=self._root, capture_output=True, timeout=TIMEOUT_SECONDS,
-                # A cached .pyc keyed to the original would be a mutant that never ran.
-                env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
-            )
-        except subprocess.TimeoutExpired:
-            return mutate.Verdict(mutate.Outcome.TIMEOUT)
-        return mutate.Verdict(mutate.Outcome.KILLED if completed.returncode != 0 else mutate.Outcome.SURVIVED)
+    def run(self, mutant, tests: tuple, groups: tuple = ()) -> mutate.Results:
+        with tempfile.TemporaryDirectory() as scratch:
+            record = Path(scratch) / "outcomes.tsv"
+            record.touch()
+            status = _pytest(tests, self._root, outcomes=record, groups=groups)
+            seen = _read(record)
+        return _results(tests, seen, status)
+
+
+def _read(record: Path) -> tuple[list, set, dict]:
+    collected, started, done = [], set(), {}
+    for line in record.read_text(encoding="utf-8", errors="replace").splitlines():
+        fields = line.split("\t")
+        if fields[0] == "collected" and len(fields) == 2:
+            collected.append(fields[1])
+        elif fields[0] == "start" and len(fields) == 2:
+            started.add(fields[1])
+        elif fields[0] == "done" and len(fields) == 3:
+            done[fields[1]] = fields[2] == "failed"
+    return collected, started, done
+
+
+def _results(tests: tuple, seen: tuple, status: int | None) -> mutate.Results:
+    collected, started, done = seen
+    noticed, unfinished, unstarted = set(), set(), set()
+    for test in tests:
+        ids = [i for i in collected if outcomes_module.covers(test, i)]
+        if any(done.get(i) for i in ids):
+            noticed.add(test)
+        elif ids and all(i in done for i in ids):
+            continue                                        # every one of them ran, and none failed
+        elif status is None:                                # the run reached its bound
+            (unfinished if any(i in started for i in ids) else unstarted).add(test)
+        elif ids and status in (0, 1):                      # a run that stopped early: nothing more was needed of it
+            unstarted.add(test)
+        else:                                               # collected nothing, or the process itself broke
+            noticed.add(test)
+    return mutate.Results(noticed=frozenset(noticed), unfinished=frozenset(unfinished), unstarted=frozenset(unstarted))
 
 
 class InterruptedRun(RuntimeError):

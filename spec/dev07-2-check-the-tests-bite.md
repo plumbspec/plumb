@@ -1,6 +1,6 @@
 # dev07-2 · check the tests bite
 
-**Last updated** 2026-10-26 v6
+**Last updated** 2026-12-28 v7
 
 A sub-flow of [dev07 · run plumb](dev07-run-plumb.md). Entered when the project asks for
 mutation, carrying the trace, the annotations and the story. Exits to
@@ -100,6 +100,10 @@ flowchart TD
   * dev07-2-2-sr1 - the count comes from one parse, never from generating the mutants
   * dev07-2-2-sr2 - the dominant term is what the story's citing tests cost earlier in this same
     run — measured moments before, never assumed
+  * dev07-2-2-sr3 - the count is of distinct mutants: one that several stories scope is counted
+    once, because it is run once (`dev07-2-3-sr11`). A run's price is therefore not the sum of its
+    stories' prices, and each story's own price is still what it would cost alone — a floor that
+    exceeds the work is a number that talks a person out of a run they could afford
 
 #### Non-Functional Requirements
 
@@ -131,6 +135,9 @@ flowchart TD
   * dev07-2-3-ur4 - a run its user interrupts stops the process that is mutating, puts the parked
     original back before the run ends, and names the file it put back, so the next thing they do
     — a commit, a checkout, a board — starts from their own source and not from a mutant
+  * dev07-2-3-ur5 - a story's score is what it would be were it the only story in the run: a
+    mutant several stories scope is faced by this story's own citing tests, and nothing another
+    story's tests do to it — pass, fail or hang — is counted for this one
 
 #### System Requirements
   * dev07-2-3-sr01 - exactly one site changes per mutant, enumerated from a fresh parse each
@@ -162,6 +169,15 @@ flowchart TD
   * dev07-2-3-sr10 - the parked original is the file's own bytes and is restored byte for byte,
     whatever its encoding and whatever the machine's default charset, so a recovery after a killed
     run never rewrites an adopter's source
+  * dev07-2-3-sr11 - a mutant that more than one story scopes is built and run once, against
+    every test citing any of those stories, and each story is read back from the results of its
+    own citing tests alone — not built and run once per story to learn the same thing about the
+    same bytes, and not run to a single answer that cannot be taken apart again
+  * dev07-2-3-sr12 - a run that does not finish inside its bound counts as killed for the tests
+    that had not finished, and for no others: a test that finished keeps its own result, and a
+    test that had not started is run again without the one that hung. A hang in one story's test is therefore
+    never a kill handed to another story (`dev07-2-3-ur5`), and a story whose tests all pass
+    still survives a mutant that a neighbour's test hangs on
 
 #### Non-Functional Requirements
   * dev07-2-3-nfr1 - off by default because a mutant costs a test run and a project has

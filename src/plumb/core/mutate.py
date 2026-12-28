@@ -12,15 +12,17 @@ The parts, each a value or a small object composed with the others:
 * :class:`Relation` owns its own negation, so *never a neighbour* is stated once.
 * a **rule** reads a :class:`Site` and answers with an **instruction**, or with nothing;
 * :class:`Factory` makes a :class:`Mutation` of each (site, rule) pair, in the order the sites were reported;
-* :class:`Run` takes the adapter's two parts — a *realiser*, which writes a mutant, and a *trial*, which runs the
-  citing tests against it — and tallies what happened into the manifest's own :class:`~plumb.core.manifest.Mutation`.
+* :class:`Session` takes the adapter's two parts — a *realiser*, which writes a mutant, and a *trial*, which runs the
+  citing tests against it — and the stories to judge, and tallies what happened into each story's own
+  :class:`~plumb.core.manifest.Mutation`. A mutant several stories scope is run **once**, and each story is read back
+  from the results of its own tests alone (``dev07-2-3-sr11``).
 
 Nothing here parses, builds or runs anything.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Callable, Iterable, Protocol
 
@@ -238,22 +240,32 @@ class Factory:
 # ---- the adapter's two parts, and what the run makes of them ---------------------------------------------------------------
 
 
-class Outcome(Enum):
-    KILLED = "killed"
-    SURVIVED = "survived"
-    #: A mutant the project cannot build: no test ran, so none could notice it (``dev07-2-3-sr06``).
-    INVALID = "invalid"
-    #: A run that did not finish inside its bound; it counts as killed (``dev07-2-3-ur2``).
-    TIMEOUT = "timeout"
-
-
 @dataclass(frozen=True)
-class Verdict:
-    """What a trial saw. ``reached`` is whether any citing test evaluated the mutated expression; ``None`` is not
-    reported, never a claim that it was unreachable (``dev07-2-4-ur7``)."""
+class Results:
+    """What one trial saw, **test by test** — never one answer for the lot.
 
-    outcome: Outcome
-    reached: bool | None = None
+    A mutant several stories scope is run once over every test citing any of them, and each story is then judged by its
+    own tests (``dev07-2-3-ur5``). One answer cannot be taken apart again, so a trial names the tests:
+
+    * ``noticed`` — the tests that failed against the mutant;
+    * ``unfinished`` — the tests still running when the run's bound was reached; they count as killed
+      (``dev07-2-3-ur2``) because tests that never complete against broken code did not pass over it unmoved;
+    * ``unstarted`` — the tests it never began, because the bound was reached or because it stopped once every group
+      had its kill; the session runs again those a story with no kill still needs, without the ones that hung
+      (``dev07-2-3-sr12``);
+    * ``reached`` — the tests that evaluated the mutated expression; ``None`` is not reported, never a claim that no test
+      reached it (``dev07-2-4-ur7``);
+    * ``built`` — false where the project could not build the mutant: no test ran, so none could notice it
+      (``dev07-2-3-sr06``).
+
+    A test named in none of these passed.
+    """
+
+    noticed: frozenset = frozenset()
+    unfinished: frozenset = frozenset()
+    unstarted: frozenset = frozenset()
+    reached: frozenset | None = None
+    built: bool = True
 
 
 class Mutant(Protocol):
@@ -269,12 +281,24 @@ class Realiser(Protocol):
 
 
 class Trial(Protocol):
-    def run(self, mutant: Mutant, tests: tuple) -> Verdict: ...
+    def run(self, mutant: Mutant, tests: tuple, groups: tuple = ()) -> Results:
+        """Run ``tests`` against the applied mutant. ``groups`` is each story's own tests: the trial *may* stop once
+        every group holds a test that noticed, reporting the rest ``unstarted``; one that cannot simply runs them all."""
+        ...
+
+
+@dataclass(frozen=True)
+class Story:
+    """What a pass needs to know of a story: the tests citing it, and the members its tests drove."""
+
+    id: str
+    tests: tuple
+    scope: frozenset
 
 
 @dataclass(frozen=True)
 class Plan:
-    """What a pass would run, costed before any of it does (``dev07-2-2``)."""
+    """What a story's pass would cost alone, counted before any of it runs (``dev07-2-2``)."""
 
     mutants: int
     tests: int
@@ -286,15 +310,43 @@ class Plan:
 
 @dataclass(frozen=True)
 class Done:
-    """What a pass found. ``mutation`` is ``None`` where it has nothing to report, never a score out of zero
-    (``dev07-2-4-ur2``); ``left_out`` is how many mutants the project could not build."""
+    """What a pass found for one story. ``mutation`` is ``None`` where it has nothing to report, never a score out of
+    zero (``dev07-2-4-ur2``); ``left_out`` is how many mutants the project could not build."""
 
     mutation: Score | None
     left_out: int = 0
 
 
-class Run:
-    """One story's pass: every mutation applied alone, tried by every citing test, and put back."""
+@dataclass
+class _Tally:
+    killed: int = 0
+    survivors: list = field(default_factory=list)
+    left_out: int = 0
+    owed: int = 0
+
+    def done(self) -> Done:
+        total = self.killed + len(self.survivors)
+        return Done(Score(total, self.killed, tuple(self.survivors)) if total else None, self.left_out)
+
+
+@dataclass(frozen=True)
+class _Verdict:
+    """What deciding one mutant came to, per story that owns it: killed or not, and whether its tests reached it."""
+
+    built: bool
+    killed: frozenset = frozenset()
+    reached: frozenset | None = None
+
+
+class Session:
+    """Every story's pass over one set of sites: each mutation applied alone, tried by every test that could notice it,
+    and put back; each story read back from its own tests.
+
+    A mutant that more than one story scopes is realised, applied, tried and reverted **once**, against the tests citing
+    any of them (``dev07-2-3-sr11``); doing it per story would build the same bytes thirty times to learn the same
+    thing. What keeps that honest is one invariant: a story's :class:`Done` is what it would be were it the only story
+    in the session (``dev07-2-3-ur5``), whatever another story's tests pass, fail or hang on.
+    """
 
     def __init__(self, sites: Iterable[Site], realiser: Realiser, trial: Trial,
                  can: Callable[[Site, Instruction], bool] | None = None, rules: tuple = RULES):
@@ -302,30 +354,91 @@ class Run:
         self._realiser = realiser
         self._trial = trial
 
-    def plan(self, tests: tuple) -> Plan:
-        """From the sites alone: counting is never the generation of a mutant (``dev07-2-2-sr1``)."""
-        return Plan(len(self._mutations), len(tests))
+    # ---- the price, from the sites alone: counting is never the generation of a mutant (``dev07-2-2-sr1``) ---------------
 
-    def run(self, tests: tuple) -> Done:
-        if not self.plan(tests).runnable:
-            return Done(None)
-        killed, survivors, left_out = 0, [], 0
-        for mutation in self._mutations:
-            verdict = self._try(mutation, tests)
-            if verdict.outcome is Outcome.INVALID:
-                left_out += 1
-            elif verdict.outcome is Outcome.SURVIVED:
-                site = mutation.site
-                survivors.append(Survivor(mutation.operator, site.member, site.file, site.line, verdict.reached))
-            else:
-                killed += 1
-        total = killed + len(survivors)
-        return Done(Score(total, killed, tuple(survivors)) if total else None, left_out)
+    def plan(self, story: Story) -> Plan:
+        """What this story costs alone: each story's own price is still what it would cost without the others."""
+        return Plan(sum(1 for m in self._mutations if self._scopes(story, m)), len(story.tests))
 
-    def _try(self, mutation: Mutation, tests: tuple) -> Verdict:
+    def distinct(self, stories: Iterable[Story]) -> int:
+        """The mutants a run of these stories runs: one that several scope is counted once, because it is run once
+        (``dev07-2-2-sr3``)."""
+        stories = list(stories)
+        return sum(1 for m in self._mutations if self._owners(stories, m))
+
+    # ---- the run -----------------------------------------------------------------------------------------------------
+
+    def run(self, stories: Iterable[Story], finished: Callable[[str, Done], None] | None = None) -> dict:
+        """Every story's :class:`Done`, by id. ``finished`` is told of a story as its last mutant is decided — the
+        stories with nothing to run are in the result and are not told of."""
+        stories = list(stories)
+        tallies = {story.id: _Tally() for story in stories}
+        owned = [(m, self._owners(stories, m)) for m in self._mutations]
+        for _, owners in owned:
+            for story in owners:
+                tallies[story.id].owed += 1
+        for mutation, owners in owned:
+            if not owners:
+                continue
+            verdict = self._decide(mutation, owners)
+            for story in owners:
+                self._read_back(tallies[story.id], mutation, story, verdict)
+                tallies[story.id].owed -= 1
+                if finished and tallies[story.id].owed == 0:
+                    finished(story.id, tallies[story.id].done())
+        return {sid: tally.done() for sid, tally in tallies.items()}
+
+    @staticmethod
+    def _scopes(story: Story, mutation: Mutation) -> bool:
+        return bool(story.tests) and mutation.site.member in story.scope
+
+    def _owners(self, stories: list, mutation: Mutation) -> list:
+        return [story for story in stories if self._scopes(story, mutation)]
+
+    @staticmethod
+    def _read_back(tally: _Tally, mutation: Mutation, story: Story, verdict: _Verdict) -> None:
+        if not verdict.built:
+            tally.left_out += 1
+        elif verdict.killed & set(story.tests):
+            tally.killed += 1
+        else:
+            site = mutation.site
+            reached = None if verdict.reached is None else bool(verdict.reached & set(story.tests))
+            tally.survivors.append(Survivor(mutation.operator, site.member, site.file, site.line, reached))
+
+    def _decide(self, mutation: Mutation, owners: list) -> _Verdict:
         mutant = self._realiser.realise(mutation)
         try:
             mutant.apply()
-            return self._trial.run(mutant, tests)
+            return self._tries(mutant, owners)
         finally:
             mutant.revert()
+
+    def _tries(self, mutant: Mutant, owners: list) -> _Verdict:
+        """Try the union of the owners' tests, and run again what a hang or an early stop left a story still needing.
+
+        A test that finished keeps its own result; one that did not finish is killed; one that never began is run again
+        *without* the ones that hung — and only if a story that owns it has no kill yet (``dev07-2-3-sr12``). Each
+        round decides at least one test, or the rest are called killed, so a trial that reports everything unstarted
+        cannot hold the pass forever.
+        """
+        pending = tuple(dict.fromkeys(test for story in owners for test in story.tests))
+        killed: set = set()
+        reached: set | None = None
+        while pending:
+            alive = [story for story in owners if not killed & set(story.tests)]
+            results = self._trial.run(mutant, pending, tuple(story.tests for story in alive))
+            if not results.built:
+                return _Verdict(False)
+            if results.reached is not None:
+                reached = (reached or set()) | set(results.reached)
+            asked = set(pending)
+            killed |= set(results.noticed) | set(results.unfinished)
+            undecided = set(results.unstarted) & asked
+            progressed = bool(asked - undecided)
+            needed = {test for story in owners if not killed & set(story.tests) for test in story.tests} & undecided
+            if needed and not progressed:
+                killed |= needed
+                break
+            pending = tuple(test for test in pending if test in needed)
+        return _Verdict(True, frozenset(killed), None if reached is None else frozenset(reached))

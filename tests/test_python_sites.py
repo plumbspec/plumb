@@ -11,15 +11,16 @@ at the foot against a real file and a stand-in for the runner.
 
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from plumb.adapters.python import mutants as py
-from plumb.adapters.python import mutation
+from plumb.adapters.python import mutation, outcomes
 from plumb.core import mutate
-from plumb.core.mutate import (Factory, Kind, NegateCondition, NegateValue, NextValue, NoValue, Outcome, Relation,
+from plumb.core.mutate import (Factory, Kind, NegateCondition, NegateValue, NextValue, NoValue, Relation,
                                ReplaceRelation, Returned, SomeValue)
 
 pytestmark = pytest.mark.proves("dev07-2-3", depth="unit")
@@ -238,47 +239,168 @@ def test_a_write_that_failed_halfway_is_still_put_back(tmp_path, monkeypatch):
     assert path.read_bytes() == b"def f(a, b):\n    return a < b\n" and not (tmp_path / mutation.RESCUE).exists()
 
 
-# ---- the trial: the citing tests, in a fresh interpreter --------------------------------------------------------------------------
+# ---- the trial: the citing tests, in a fresh interpreter, reported test by test ----------------------------------------------
 
 
-class _Ran:
-    def __init__(self, code):
-        self.returncode = code
+def _seen(collected=(), started=(), done=None):
+    return list(collected), set(started), dict(done or {})
 
 
-def _trial(monkeypatch, outcome):
-    seen = {}
+@pytest.mark.parametrize("seen, status, expected", [
+    # ran, and none failed
+    (_seen(["t::a"], ["t::a"], {"t::a": False}), 0, {}),
+    # one failed
+    (_seen(["t::a"], ["t::a"], {"t::a": True}), 1, {"noticed": {"t::a"}}),
+    # a test id that names several is judged by all of them: any failed
+    (_seen(["t::a[1]", "t::a[2]"], ["t::a[1]", "t::a[2]"], {"t::a[1]": False, "t::a[2]": True}), 1, {"noticed": {"t::a"}}),
+    # and passed only when every one ran and passed
+    (_seen(["t::a[1]", "t::a[2]"], ["t::a[1]", "t::a[2]"], {"t::a[1]": False, "t::a[2]": False}), 0, {}),
+    # a test id with several cases is not passed on the strength of the first: one never began, so the id did not finish
+    (_seen(["t::a[1]", "t::a[2]"], ["t::a[1]"], {"t::a[1]": False}), 1, {"unstarted": {"t::a"}}),
+    # the run stopped once every story had its kill: what it never began is unstarted, not passed
+    (_seen(["t::a", "t::b"], ["t::a"], {"t::a": False}), 1, {"unstarted": {"t::b"}}),
+    # collected nothing and said so: a mutant that cannot even be imported is noticed
+    (_seen(), 2, {"noticed": {"t::a"}}),
+    # the interpreter itself broke part-way: what it had not finished did not pass over the mutant unmoved
+    (_seen(["t::a", "t::b"], ["t::a"], {"t::a": False}), -11, {"noticed": {"t::b"}}),
+])
+def test_what_each_test_did_is_read_off_what_the_run_recorded(seen, status, expected):
+    results = mutation._results(("t::a", "t::b") if len(seen[0]) > 1 and "t::b" in seen[0] else ("t::a",), seen, status)
+    assert {k: set(v) for k, v in {"noticed": results.noticed, "unfinished": results.unfinished,
+                                   "unstarted": results.unstarted}.items() if v} == expected
 
-    def fake(args, **kwargs):
-        seen["args"], seen["kwargs"] = args, kwargs
-        if isinstance(outcome, BaseException):
-            raise outcome
-        return _Ran(outcome)
 
-    monkeypatch.setattr(mutation.subprocess, "run", fake)
-    return seen
+@pytest.mark.parametrize("seen, expected", [
+    # the bound was reached while it was running — and a test never even collected had not begun
+    (_seen(["t::a"], ["t::a"], {}), {"unfinished": {"t::a"}, "unstarted": {"t::b"}}),
+    # and one that had not begun is unstarted, and is run again without the one that hung
+    (_seen(["t::a", "t::b"], ["t::a"], {}), {"unfinished": {"t::a"}, "unstarted": {"t::b"}}),
+    # a test id with several cases: the first finished and the second was running, so the id did not finish
+    (_seen(["t::a[1]", "t::a[2]"], ["t::a[1]", "t::a[2]"], {"t::a[1]": False}), {"unfinished": {"t::a"}, "unstarted": {"t::b"}}),
+    # a test that finished keeps its own result
+    (_seen(["t::a", "t::b"], ["t::a", "t::b"], {"t::a": False}), {"unfinished": {"t::b"}}),
+    (_seen(["t::a", "t::b"], ["t::a", "t::b"], {"t::a": True}), {"noticed": {"t::a"}, "unfinished": {"t::b"}}),
+    # a hang before anything was collected: nothing began
+    (_seen(), {"unstarted": {"t::a", "t::b"}}),
+])
+def test_a_run_that_reaches_its_bound_kills_only_the_tests_that_had_not_finished(seen, expected):
+    results = mutation._results(("t::a", "t::b"), seen, None)
+    assert {k: set(v) for k, v in {"noticed": results.noticed, "unfinished": results.unfinished,
+                                   "unstarted": results.unstarted}.items() if v} == expected
 
 
-@pytest.mark.parametrize("returncode, expected", [(0, Outcome.SURVIVED), (1, Outcome.KILLED), (2, Outcome.KILLED)])
-def test_tests_that_pass_against_a_mutant_let_it_survive_and_tests_that_fail_kill_it(monkeypatch, tmp_path, returncode, expected):
-    _trial(monkeypatch, returncode)
-    verdict = mutation.PytestTrial(tmp_path).run(object(), ("t.py::test_a",))
-    assert verdict == mutate.Verdict(expected)
+@pytest.mark.parametrize("arg, nodeid, covers", [
+    ("t.py::a", "t.py::a", True), ("t.py::a", "t.py::a[1]", True), ("t.py::C", "t.py::C::m", True),
+    ("t.py", "t.py::a", True), ("tests", "tests/t.py::a", True), ("tests/", "tests/t.py::a", True),
+    ("t.py::a", "t.py::ab", False), ("t.py::a", "t.py::b", False), ("t.py", "t.pyc::a", False),
+])
+def test_a_test_id_names_itself_its_cases_and_what_is_beneath_it_and_nothing_else(arg, nodeid, covers):
+    assert outcomes.covers(arg, nodeid) is covers
 
 
-def test_a_run_that_does_not_finish_inside_its_bound_is_a_timeout(monkeypatch, tmp_path):
-    _trial(monkeypatch, subprocess.TimeoutExpired("pytest", 1))
-    assert mutation.PytestTrial(tmp_path).run(object(), ("t.py::test_a",)).outcome is Outcome.TIMEOUT
+def test_this_adapter_never_reports_how_far_a_mutant_was_reached():
+    """Saying nothing is not a claim it was unreachable (`dev07-2-4-ur7`)."""
+    assert mutation._results(("t::a",), _seen(["t::a"], ["t::a"], {"t::a": False}), 0).reached is None
+
+
+def test_a_run_that_does_not_finish_inside_its_bound_is_reported_as_having_none(monkeypatch, tmp_path):
+    def too_slow(*args, **kwargs):
+        raise subprocess.TimeoutExpired("pytest", 1)
+
+    monkeypatch.setattr(mutation.subprocess, "run", too_slow)
+    assert mutation._pytest(("t.py",), tmp_path) is None
 
 
 def test_every_citing_test_is_run_in_a_fresh_interpreter_that_cannot_keep_a_cached_original(monkeypatch, tmp_path):
-    seen = _trial(monkeypatch, 0)
-    mutation.PytestTrial(tmp_path).run(object(), ("a.py::t1", "b.py::t2"))
-    assert seen["args"][1:3] == ["-m", "pytest"] and {"a.py::t1", "b.py::t2"} <= set(seen["args"])
-    assert seen["kwargs"]["cwd"] == tmp_path and seen["kwargs"]["env"]["PYTHONDONTWRITEBYTECODE"] == "1"
+    seen = {}
+
+    def fake(command, **kwargs):
+        seen["command"], seen["kwargs"] = command, kwargs
+        return type("Ran", (), {"returncode": 0})()
+
+    monkeypatch.setattr(mutation.subprocess, "run", fake)
+    record = tmp_path / "outcomes.tsv"
+    mutation._pytest(("a.py::t1", "b.py::t2"), tmp_path, outcomes=record, groups=(("a.py::t1",), ("b.py::t2",)))
+    assert seen["command"][1:3] == ["-m", "pytest"] and {"a.py::t1", "b.py::t2"} <= set(seen["command"])
+    assert "plumb.adapters.python.outcomes" in seen["command"]
+    env = seen["kwargs"]["env"]
+    assert env["PYTHONDONTWRITEBYTECODE"] == "1" and env[outcomes.OUTCOMES] == str(record)
+    assert json.loads(env[outcomes.GROUPS]) == [["a.py::t1"], ["b.py::t2"]]
+    assert seen["kwargs"]["cwd"] == tmp_path
 
 
-def test_this_adapter_never_reports_how_far_a_mutant_was_reached(monkeypatch, tmp_path):
-    """Saying nothing is not a claim it was unreachable (`dev07-2-4-ur7`)."""
-    _trial(monkeypatch, 0)
-    assert mutation.PytestTrial(tmp_path).run(object(), ("t.py::test_a",)).reached is None
+# ---- the recorder, in a real pytest run ----------------------------------------------------------------------------------
+
+
+def _project(tmp_path, body: str) -> Path:
+    (tmp_path / "test_rec.py").write_text(body)
+    return tmp_path
+
+
+def _recorded(tmp_path, *args, groups=()):
+    record = tmp_path / "outcomes.tsv"
+    record.touch()
+    status = mutation._pytest(args or ("test_rec.py",), tmp_path, outcomes=record, groups=groups)
+    return status, mutation._read(record)
+
+
+BODY = """import pytest
+
+def test_ok():
+    assert True
+
+def test_bad():
+    assert False
+
+@pytest.mark.parametrize("n", [1, 2])
+def test_cases(n):
+    assert n < 2
+
+@pytest.mark.skip
+def test_skipped():
+    assert False
+"""
+
+
+def test_the_recorder_writes_what_each_test_did_as_it_happens(tmp_path):
+    status, (collected, started, done) = _recorded(_project(tmp_path, BODY))
+    assert status == 1 and len(collected) == 5 and started == set(collected)
+    assert done == {"test_rec.py::test_ok": False, "test_rec.py::test_bad": True, "test_rec.py::test_cases[1]": False,
+                    "test_rec.py::test_cases[2]": True, "test_rec.py::test_skipped": False}, "a skip is not a failure"
+
+
+def test_a_real_run_is_read_back_test_by_test(tmp_path):
+    root = _project(tmp_path, BODY)
+    ids = ("test_rec.py::test_ok", "test_rec.py::test_bad", "test_rec.py::test_cases", "test_rec.py::test_skipped")
+    results = mutation.PytestTrial(root).run(None, ids)
+    assert results.noticed == {"test_rec.py::test_bad", "test_rec.py::test_cases"}
+    assert not results.unfinished and not results.unstarted
+
+
+def test_the_run_stops_once_every_group_holds_a_test_that_failed_and_says_what_it_never_began(tmp_path):
+    root = _project(tmp_path, "def test_a():\n    assert False\n\ndef test_b():\n    assert False\n\n"
+                              "def test_c():\n    assert True\n")
+    ids = ("test_rec.py::test_a", "test_rec.py::test_b", "test_rec.py::test_c")
+    results = mutation.PytestTrial(root).run(None, ids, groups=((ids[0],), (ids[1],)))
+    assert results.noticed == {ids[0], ids[1]} and results.unstarted == {ids[2]}, \
+        "both groups had their kill after the second test, so the third never began"
+
+
+def test_a_group_with_no_kill_keeps_the_run_going(tmp_path):
+    root = _project(tmp_path, "def test_a():\n    assert False\n\ndef test_b():\n    assert True\n")
+    ids = ("test_rec.py::test_a", "test_rec.py::test_b")
+    results = mutation.PytestTrial(root).run(None, ids, groups=((ids[0],), (ids[1],)))
+    assert results.noticed == {ids[0]} and not results.unstarted, "the second group has no kill, so test_b ran"
+
+
+def test_a_test_that_errors_in_its_fixture_failed_all_the_same(tmp_path):
+    root = _project(tmp_path, "import pytest\n\n@pytest.fixture\ndef broken():\n    raise RuntimeError('no')\n\n"
+                              "def test_a(broken):\n    assert True\n")
+    results = mutation.PytestTrial(root).run(None, ("test_rec.py::test_a",))
+    assert results.noticed == {"test_rec.py::test_a"}, "a mutant that breaks setup is noticed, not passed over"
+
+
+def test_a_mutant_that_cannot_be_imported_is_noticed_by_every_test(tmp_path):
+    root = _project(tmp_path, "import no_such_module_anywhere\n\ndef test_a():\n    assert True\n")
+    results = mutation.PytestTrial(root).run(None, ("test_rec.py::test_a",))
+    assert results.noticed == {"test_rec.py::test_a"}
