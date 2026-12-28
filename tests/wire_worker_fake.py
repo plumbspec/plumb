@@ -5,6 +5,11 @@ what it does (pass, fail under certain mutants, take a long time). What it does 
 into the file a mutation names and ``revert`` puts the bytes back, and the original is parked in a rescue file first, so
 the suite's checks that a tree comes back are checks of something. Run as ``python wire_worker_fake.py SCENARIO``.
 
+A scenario may also ask it to misbehave, so the client that speaks to it can be tried against what a worker might do:
+``"grease"`` sends everything a client must ignore (noise on stdout, an answer to a request nobody made, keys and
+capabilities it has never heard of); ``"protocol"`` answers with another protocol; ``"die_on"`` ends the process,
+as a kill would, when that method arrives; ``"log"`` names a file each method it serves is appended to.
+
 Requests are read on the main thread so that a ``cancel`` is seen while a trial runs; everything else waits its turn
 on one executor thread, which is also what "one mutant at a time" and "answered exactly once" mean in code.
 """
@@ -77,6 +82,8 @@ class Worker:
         if not isinstance(message, dict):
             return self._error(None, INVALID_REQUEST, "a request is an object")
         method, id = message.get("method"), message.get("id")
+        if method is not None and method == self._scenario.get("die_on"):
+            os._exit(3)
         if not isinstance(method, str) or (id is not None and not isinstance(id, (int, str))) or isinstance(id, bool):
             return self._error(id if isinstance(id, (int, str)) else None, INVALID_REQUEST, "not a request")
         if method == "cancel":
@@ -122,6 +129,9 @@ class Worker:
     # ---- what a request means ---------------------------------------------------------------------------------------
 
     def _dispatch(self, method: str, params: dict, id):
+        if self._scenario.get("log"):
+            with open(self._scenario["log"], "a") as log:
+                log.write(method + "\n")
         if method == "initialize":
             return self._initialize(params)
         if method == "shutdown":
@@ -140,8 +150,9 @@ class Worker:
         if not root.is_dir():
             raise Refused(INVALID_PARAMS, "root is not a folder")
         self._root = root
-        return {"protocol": PROTOCOL, "worker": {"name": "fake", "language": "none"},
-                "capabilities": {"instructions": INSTRUCTIONS, "concurrency": 1}}
+        return {"protocol": self._scenario.get("protocol", PROTOCOL), "worker": {"name": "fake", "language": "none"},
+                "capabilities": {"instructions": INSTRUCTIONS + (["future_thing"] if self._scenario.get("grease") else []),
+                                 "concurrency": 1}}
 
     def _sites(self, params: dict, id) -> dict:
         scope = _need(params, "scope", list)
@@ -237,6 +248,11 @@ class Worker:
         body = {"jsonrpc": "2.0", "id": id}
         body.update({"error": {"code": error[0], "message": error[1]}} if error else {"result": result})
         with self._write:
+            if self._scenario.get("grease"):
+                self._out.write("INFO a line that is not the protocol\n")
+                self._out.write(json.dumps({"jsonrpc": "2.0", "id": 4242424, "result": {}}) + "\n")
+                body["_meta"] = {"x": 1}
+                (body["result"] if "result" in body else body["error"])["x_future"] = {"a": [1]}
             self._out.write(json.dumps(body) + "\n")
             self._out.flush()
 
