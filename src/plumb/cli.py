@@ -20,25 +20,9 @@ import textwrap
 from datetime import datetime, timezone
 from pathlib import Path
 
-from plumb import __version__, statefile
-
-#: What ``plumb board`` returns, and the whole of it (``dev07-5-3``). The code describes the
-#: **observation**, never the verdict: a board derived from a run that observed tests exits 0 even
-#: when every story on it is UNPROVEN, because proof happens at the desk and a fresh, correct spec
-#: is all-unproven and green (``dev07-4-3``, ``dev07-4-3``). Failing on UNPROVEN would make CI the gate
-#: this tool declines to be; leaving *everything* at 0 gives a CI step that cannot fail. So exactly
-#: one outcome is non-zero, and it is the one where there was nothing to derive from.
-#:
-#: A failing suite is deliberately not here. The runner already has an exit code for that and it is
-#: the runner's to give — relaying it would put Plumb's name on a verdict it did not reach.
-EXIT_OK = 0
-EXIT_CANNOT_BOARD = 2
-EXIT_NOTHING_OBSERVED = 3
-
-
-
-
-
+from plumb import __version__, boardtext, statefile
+from plumb.boarding import (Ask, CannotBoard, EXIT_CANNOT_BOARD, EXIT_NOTHING_OBSERVED, EXIT_OK,
+                            board)
 
 #: Said once, because three commands offer the same flag and three wordings would drift.
 ENROLMENT_HELP = "enrolment file (default: ~/.config/plumb/enrolment.json)"
@@ -685,300 +669,41 @@ def _cited(args) -> int:
 
 
 def _board(args) -> int:
-    """Run the adapter, derive, emit, and note what was asked.
+    """Ask for a board, print it, and exit with what the run was.
 
-    Every number printed is one the gate produced.
-
-    ``--manifest`` skips the runner entirely and reads one that already exists. That is not a
-    convenience: the core reads only the manifest (``dev07-3-3``), and a manifest this process did not
-    produce is the only way to *demonstrate* that rather than assert it. It is also the seam every
-    future adapter arrives through — a Java adapter emits this file and nothing else.
+    Every number printed is one the gate produced. What is asked, and what is found, is `plumb.boarding`'s;
+    the words are `plumb.boardtext`'s. This is the part that is the command: which stream each goes to.
     """
     if getattr(args, "cited", False):
         return _cited(args)
-    import contextlib
 
-    from plumb.core.board import Board, natural_key
-    from plumb.core.gate import CONFIG_IGNORED, label, NOTHING_OBSERVED, prose, run_conditions
-    from plumb.core.manifest import InvalidManifest, Manifest
-
-    namespaces, absent, blind, declared, ignored = (), (), (), (), ()
-    told_project = args.project is not None
-    if not told_project:
-        args.project = "."
-    if args.emit_manifest and not args.manifest:
-        # Before anything can fail: a run that cannot board must leave no manifest at this path,
-        # or a reused workspace publishes the last run's as this one's.
-        Path(args.emit_manifest).unlink(missing_ok=True)
     # Progress and the series lines go to stderr on every path, a manifest read as much as a run.
     say = lambda line: print(line, file=sys.stderr, flush=True)
-    if args.manifest:
-        # Repeatable, because several adapters produce several manifests and the board derives
-        # from their union (`dev07-3-3`). One file is the same code path with one element.
-        from plumb.core.manifest import merge
+    ask = Ask(project=args.project, manifests=tuple(args.manifest or ()), scope=args.scope,
+              mutation=args.mutation, pytest_args=tuple(args.pytest_args or ()),
+              tests=getattr(args, "tests", False), emit_manifest=args.emit_manifest,
+              series=getattr(args, "series", None))
+    try:
+        # The runner writes its own progress to stdout, which would corrupt the neutral format on the way to
+        # a consumer (`dev07-5-3`). Its chatter goes to stderr; stdout carries only the board.
+        boarded = board(ask, say=say, chatter=sys.stderr)
+    except CannotBoard as bad:
+        print(f"{bad}", file=sys.stderr)
+        return EXIT_CANNOT_BOARD
 
-        try:
-            manifest = merge(*[Manifest.read(Path(f)) for f in args.manifest])
-        except (OSError, InvalidManifest, ValueError) as bad:
-            print(f"--manifest: {bad}", file=sys.stderr)
-            return EXIT_CANNOT_BOARD
-        if told_project:
-            # Only when told (`dev07-3-3-ur7`). A saved manifest may be any project's, and the
-            # plumb.toml beside wherever the command was typed is not evidence of which.
-            from plumb.config import Config, InvalidConfig
-
-            try:
-                config = Config.find(args.project)
-            except InvalidConfig as bad:
-                print(f"{bad}", file=sys.stderr)
-                return EXIT_CANNOT_BOARD
-            namespaces, declared, ignored = config.specs, config.declared, config.ignored
-    else:
-        from plumb.config import Config, InvalidConfig
-        from plumb.launch import LaunchFailed, produce
-
-        try:
-            config = Config.find(args.project)
-        except InvalidConfig as bad:
-            print(f"{bad}", file=sys.stderr)
-            return EXIT_CANNOT_BOARD
-
-        # The runner writes its own progress to stdout, which would corrupt the neutral format
-        # on the way to a consumer (`dev07-5-3`). Its chatter goes to stderr; stdout carries only
-        # the board.
-        try:
-            with contextlib.redirect_stdout(sys.stderr):
-                # No flag defers to what the project declared, which defaults to off (`dev07-2-2`).
-                # The flag can only turn it *on*: a switch that silently overrode a project's own
-                # declaration would make the board depend on how it was invoked. Progress goes to
-                # stderr — a run measured in minutes that prints nothing looks like a hang.
-                manifest, absent, blind = produce(config, pytest_args=args.pytest_args,
-                                                  mutation=args.mutation, report=say,
-                                                  tests=getattr(args, "tests", False))
-                namespaces, declared, ignored = config.specs, config.declared, config.ignored
-        except (LaunchFailed, InvalidConfig) as bad:
-            print(f"{bad}", file=sys.stderr)
-            return EXIT_CANNOT_BOARD
-        if args.emit_manifest:
-            Manifest.write(manifest, Path(args.emit_manifest))
-            print(f"manifest → {args.emit_manifest}", file=sys.stderr)
-        args._adapter = config.adapter
-
-    # Scope changes the *view* and never a status (`dev07-5-1`), and it is applied where the verdicts
-    # are derived rather than to the document — the run observed what it observed whatever you
-    # asked to see, so run-level facts read the whole manifest.
-    for note in ignored:
-        # Named where it happened, and on the board below: the run went ahead without it
-        # (`dev00-1-2-ur6`).
-        print(f"plumb: {note}", file=sys.stderr)
-    board = Board.render(manifest, namespaces, absent, blind, scope=args.scope,
-                         rendered_by=__version__, declared=declared, ignored=ignored)
-    # Derived once and used twice — printed for a person, returned for a machine — so the two can
-    # never disagree about what this run was (`dev07-5-2`, `dev07-5-3`).
-    nothing_observed = NOTHING_OBSERVED in run_conditions(manifest, namespaces, absent, blind,
-                                                          declared)
-    exit_code = EXIT_NOTHING_OBSERVED if nothing_observed else EXIT_OK
-
-    # Before the board is printed in either form (`dev07-6-1-ur6`): `--json` once returned ahead of
-    # this, so a pipeline reading JSON kept no history and nothing said so. Everything here speaks
-    # on stderr, so stdout is still the board alone.
-    if getattr(args, "series", None):
-        # Explicit, never a side effect: a board run that quietly grew a store would make `--json`
-        # a mutating operation, and a series nobody chose to keep is one nobody knows the shape of.
-        from plumb.core.series import append
-
-        changed = append(Path(args.series), manifest)
-        # Zero is the ordinary case on a healthy project and is said rather than left silent —
-        # "nothing changed" and "the store was not written" are different facts (`dev07-3-3`).
-        say(f"series: {len(changed)} transition(s) -> {args.series}")
-
-        if getattr(args, "push", False):
-            say(_push_series(Path(args.series), getattr(args, "enrolment", None),
-                             getattr(args, "project", None)))
+    if ask.series and getattr(args, "push", False):
+        say(_push_series(Path(ask.series), getattr(args, "enrolment", None),
+                         args.project if args.project is not None else "."))
 
     if args.json:
-        print(board.to_json())
-        return exit_code
+        print(boarded.board.to_json())
+        return boarded.exit_code
 
-    if nothing_observed:
-        # Printed *instead of* the nothing-cited guidance, not beside it: telling someone whose
-        # runner discovered no tests to go and write a citation sends them to fix the one thing
-        # that is not broken.
-        print(_nothing_observed(), file=sys.stderr)
-    elif not board.verdicts:
-        print(_nothing_cited(getattr(args, "_adapter", "python")), file=sys.stderr)
-
-    print("\n══════ BOARD ══════")
-    for sid, verdict in sorted(board.verdicts.items(), key=lambda kv: natural_key(kv[0])):
-        depth = f"  [{' · '.join(verdict.achieved)}]" if verdict.achieved else ""
-        fact = board.manifest.stories[sid].mutation
-        # A score, never a word: "survived" reads as a failing grade, and a story whose tests
-        # check most of what they run has not failed anything.
-        # A score, and beside it the part of the shortfall that is not about the tests at all.
-        # `82/185 checked · 61 never reached` and `82/185 checked` say very different things to
-        # somebody deciding whether their tests are weak.
-        score = f"  {fact.killed}/{fact.total} checked" if fact else ""
-        if fact and fact.unreached:
-            score += f" · {fact.unreached} never reached"
-        elif fact and fact.unreached is None:
-            # Not measured, so not a number (`dev07-2-4-ur7`): a 0 here would say every survivor
-            # was reached, and the run did not look.
-            score += " · never reached: not reported"
-        if verdict.aspects:
-            # One line per aspect and no line pretending to be the subject (`dev07-4-3-ur05`). A
-            # decision's aspects close at different times, so a row summarising them would be the
-            # one thing every other row on this board is not: a status nobody derived.
-            print(f"  {'':28} {sid}{score}")
-            words = board.manifest.stories[sid].lexicon
-            for aspect, per in verdict.aspects.items():
-                rung = f"  [{' · '.join(per.achieved)}]" if per.achieved else ""
-                said = label(per, words)
-                # The condition is dropped once the word already carries it — `breached` says
-                # more than `unproven (evidence.failed)` and repeating the code beside it is
-                # noise. Where the lexicon has no word, the code stays and the reader is not
-                # left guessing why nothing was said.
-                why = "" if said != per.status else (
-                    f"  ({per.conditions[0]})" if per.conditions else "")
-                print(f"  {said.upper():>28} · {aspect}{rung}{why}")
-            continue
-        said = label(verdict, board.manifest.stories[sid].lexicon)
-        print(f"  {said.upper():28} {sid}{depth}{score}")
-        # NOT HERE. A survivor sits in the scope of every story that reached its method, so
-        # printing them under each story repeats one work item once per story — measured on a
-        # measured at 205 distinct sites printed 2,378 times, in a board of 2,449 lines. That is
-        # `dev07-3-2`'s defect one field over, and it was introduced by the same reasoning: *the
-        # reader asked for mutation, so give them everything*. They are collected and printed
-        # once, below.
-    # ONCE EACH, and only when asked. The manifest carries every story's list because a consumer
-    # wants them keyed by story; a person wants the work items, and the same site under nine
-    # stories is one thing to go and fix.
-    if getattr(args, "survivors", False):
-        # ONE ROW PER SITE. Keying reach into the identity split a site that one story reached and
-        # another did not into two rows — the same line printed twice, once excused and once not.
-        # Reach belongs to the site across the stories that scoped it: unreachable only if NONE of
-        # them evaluated it, because one story reaching it makes it a real work item.
-        distinct: dict[tuple, set] = {}
-        anywhere: dict[tuple, bool] = {}
-        for sid, story in board.manifest.stories.items():
-            for one in (story.mutation.survivors if story.mutation else ()):
-                key = (one.file, one.line, one.where, one.operator)
-                distinct.setdefault(key, set()).add(sid)
-                anywhere[key] = anywhere.get(key, False) or one.reached is not False
-        if distinct:
-            unreached = sum(1 for key in distinct if not anywhere[key])
-            said = f"\n  {len(distinct)} surviving mutant(s) — no citing test noticed these"
-            if unreached:
-                said += (f"\n  {unreached} of them were never reached: no citing test evaluates "
-                         "that line, so no assertion could have caught them")
-            print(said)
-            for key, stories in sorted(distinct.items()):
-                file, line, where, operator = key
-                # Named rather than counted: `(2 stories)` leaves the reader to work out which
-                # two, and the stories are where they go to read the tests that missed it.
-                named = sorted(stories, key=natural_key)
-                shared = f"  ({', '.join(named[:8])}" + (
-                    f" and {len(named) - 8} more)" if len(named) > 8 else ")")
-                # The distinction the reader acts on. Never reached means no citing test evaluates
-                # this line, so no assertion could have caught it; the rest are tests that ran the
-                # code and did not check it.
-                why = "" if anywhere[key] else "  — never reached"
-                print(f"    {file}:{line}  {operator} · {where}{shared}{why}")
-
-    for code, sids in sorted(_conditions(board).items()):
-        # Nothing is silently skipped: say what could not run, what to do, and what that looks
-        # like (`dev07-1-4`, `dev07-5-1`). Each part is labelled so the reader can tell the diagnosis
-        # from the instruction rather than parsing one long sentence.
-        condition = prose(code)
-        named = ", ".join(sids[:8]) + (f" and {len(sids) - 8} more" if len(sids) > 8 else "")
-        print(f"\n  {len(sids)} {'story' if len(sids) == 1 else 'stories'}  [{code}]  {named}")
-        if condition:
-            print(f"       what · {condition.what}")
-            print(f"       next · {condition.next_step}")
-            if condition.example:
-                print(f"    example · {condition.example}")
-    for code in run_conditions(manifest, namespaces, absent, blind, declared=declared,
-                               ignored=ignored):
-        # On the board itself, not only on stderr above: what a reader keeps, pastes into a
-        # ticket or scrolls back to is the board, and a run-level fact that lives only in the
-        # chatter is one the board still fails to state (`dev07-5-2`).
-        condition = prose(code)
-        print(f"\n  this run  [{code}]")
-        if code == CONFIG_IGNORED:
-            for note in ignored:
-                print(f"         · {note}")
-        print(f"       what · {condition.what}")
-        print(f"       next · {condition.next_step}")
-        print(f"    example · {condition.example}")
-    for unlock in board.as_dict()["unlocks"]:
-        # The board markets its own next step from its own output — no selling (`dev07-5-2`).
-        print(f"\n  unlock  [{unlock['code']}]")
-        print(f"       what · {unlock['what']}")
-        print(f"       next · {unlock['next_step']}")
-    print("\n  " + " · ".join(f"{k}: {v}" for k, v in sorted(board.summary().items())))
-    if board.verdicts:
-        # The board states its own scope, every run (`dev07-3-2`). Without it the counts above are the
-        # whole message, and a reader takes them for their project rather than for the part of it
-        # something happened to cite — the denominator that is not there reading as one that is.
-        # Said beside the counts rather than once at adoption, because the misreading is available
-        # on every run and the person at risk of it is whoever is looking now.
-        print(f"  answering for the {len(board.verdicts)} subject(s) this run's tests cited, and "
-              f"nothing else — a subject nothing cites is absent here rather than unproven, and "
-              f"what is left to do lives with the project")
-    print("═══════════════════\n")
-    return exit_code
-
-
-#: What to do when a board is empty, in the spelling of whichever adapter ran. The launcher may
-#: name a language; the core may not (`dev07-3-3`), which is why this lives here and not in the gate.
-_FIRST_CITATION = {
-    "java": '    @Proves(value = "APP-1", depth = "unit")\n    void yourTest() { ... }',
-    "python": '    @pytest.mark.proves("APP-1", depth="unit")\n    def test_your_thing(): ...',
-}
-
-
-def _nothing_cited(adapter: str) -> str:
-    """An empty board is the most likely first run, and silence reads as a broken tool rather
-    than as "you have not cited anything yet"."""
-    return (
-        "\nNo stories are cited yet, so there is nothing to derive a board from.\n\n"
-        "Cite one from a test — the id is yours, and Plumb keeps no catalog of them:\n\n"
-        f"{_FIRST_CITATION.get(adapter, _FIRST_CITATION['python'])}\n\n"
-        "Then say where your production code lives, in plumb.toml beside your project:\n\n"
-        '    production   = ["src/myapp"]\n'
-        '    entry_points = ["myapp.cli:main"]\n\n'
-        "Without entry_points a story can still pass; it just cannot be checked for reaching\n"
-        "the wired system, and the board says so rather than pretending otherwise.\n"
-    )
-
-
-def _nothing_observed() -> str:
-    """The run discovered no tests, which is a broken run and not a young project.
-
-    Deliberately says nothing about citations. The two empty boards are told apart precisely so
-    that each can be answered with the thing that is actually wrong, and the older message —
-    *"you have not cited anything yet"* — is the wrong answer here in the most expensive way: it
-    reads as reassurance, and it sends the reader to edit a test file when the fault is in how the
-    suite is being invoked (`dev07-5-2`).
-    """
-    return (
-        "\nNo tests were observed, so there was nothing to derive a board from.\n\n"
-        "This is not the same as having no citations yet — the runner found no tests at all,\n"
-        "which usually means it was pointed somewhere they are not:\n\n"
-        "  · run your own test command first and check it reports a non-zero count\n"
-        "  · check the test path or classpath this project declares in plumb.toml\n"
-        "  · if you narrowed the run yourself, check the filter still matches something\n\n"
-        "An empty board from a run that observed nothing looks exactly like a correct first\n"
-        "run, which is why this says so rather than leaving you to notice.\n"
-    )
-
-
-def _conditions(board) -> dict[str, list[str]]:
-    """Each condition, and the subjects it is about (`dev07-5-2-ur12`)."""
-    about: dict[str, list[str]] = {}
-    for sid, verdict in sorted(board.verdicts.items()):
-        for code in verdict.conditions:
-            about.setdefault(code, []).append(sid)
-    return about
+    said = boardtext.guidance(boarded.board, boarded.adapter)
+    if said is not None:
+        print(said, file=sys.stderr)
+    print(boardtext.text(boarded.board, survivors=getattr(args, "survivors", False)), end="")
+    return boarded.exit_code
 
 
 def _channel() -> str:

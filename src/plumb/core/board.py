@@ -22,6 +22,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
 from plumb.core.gate import (
+    NOTHING_OBSERVED,
     Verdict,
     derive_all,
     label,
@@ -153,6 +154,15 @@ class Board:
                    absent_adapters=tuple(absent_adapters),
                    blind_adapters=tuple(blind_adapters),
                    rendered_by=rendered_by, rendered_at=rendered_at or _rendered_at())
+
+    @property
+    def observed_nothing(self) -> bool:
+        """Whether the run discovered no tests: a broken run, and not a young project (`dev07-5-2`).
+
+        Derived here once, so what is printed for a person and the exit code a script reads are one fact.
+        """
+        return NOTHING_OBSERVED in run_conditions(self.manifest, self.namespaces, self.absent_adapters,
+                                                  self.blind_adapters, self.declared)
 
     def as_dict(self) -> dict:
         return {

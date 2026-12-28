@@ -29,7 +29,6 @@ Written on the standard library, so it runs on the tool's floor and from inside 
 
 from __future__ import annotations
 
-import contextlib
 import io
 import json
 import os
@@ -323,19 +322,6 @@ def stdio(tools: list[Tool], **identity) -> int:
 # plumb's own tools
 
 
-def _run_cli(argv: list[str]) -> tuple[int, str, str]:
-    """``plumb`` itself, in this process, with what it prints to each stream kept apart."""
-    from plumb import cli
-
-    printed, said = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(said):
-        try:
-            code = cli.main(argv)
-        except SystemExit as leaving:
-            code = leaving.code if isinstance(leaving.code, int) else 2
-    return code, printed.getvalue(), said.getvalue()
-
-
 def _project_root(project: str) -> Path:
     """The folder a project's boards are kept under, outside it (`dev00-1-1`)."""
     from plumb.config import Config
@@ -349,34 +335,37 @@ def _cannot(code: int, said: str) -> str:
 
 
 def _board(arguments: dict) -> tuple[str, bool]:
-    from plumb.cli import EXIT_CANNOT_BOARD
+    from plumb import boardtext, runs
+    from plumb.boarding import Ask, CannotBoard, EXIT_CANNOT_BOARD, board
     from plumb.config import InvalidConfig
-
-    from plumb import runs
 
     project = arguments.get("project", ".")
     try:
         root = _project_root(project)
     except InvalidConfig as bad:
         return f"Plumb could not read the project at {project}: {bad}", True
-    # This board's own file, published whole when it finishes (`dev00-1-6-sr8`): a second board
-    # never begins over this one's, and `story` reads the last to finish.
+    # This board's own file, published whole when it finishes (`dev00-1-6-sr8`): a second board never
+    # begins over this one's, and `story` reads the last to finish.
     began, kept = runs.kept_name(root), runs.kept_new(root)
-    argv = ["board", "--project", project, "--emit-manifest", str(kept)]
-    if arguments.get("scope"):
-        argv += ["--scope", arguments["scope"]]
-    code, printed, said = _run_cli(argv)
-    if code == EXIT_CANNOT_BOARD or not printed.strip() or not kept.is_file():
+    said = io.StringIO()
+    try:
+        boarded = board(Ask(project=project, scope=arguments.get("scope") or None, emit_manifest=str(kept)),
+                        say=lambda line: said.write(line + "\n"), chatter=said)
+    except CannotBoard as bad:
+        said.write(f"{bad}\n")
         runs.unkeep_if_unchanged(root, began)
-        return _cannot(code, said), True
+        return _cannot(EXIT_CANNOT_BOARD, said.getvalue()), True
+    if not kept.is_file():
+        runs.unkeep_if_unchanged(root, began)
+        return _cannot(boarded.exit_code, said.getvalue()), True
     runs.keep(root, kept)
-    return printed.rstrip("\n"), False
+    return boardtext.text(boarded.board).rstrip("\n"), False
 
 
 def _story(arguments: dict) -> tuple[str, bool]:
-    from plumb.config import InvalidConfig
-
     from plumb import runs
+    from plumb.boarding import Ask, CannotBoard, EXIT_CANNOT_BOARD, board
+    from plumb.config import InvalidConfig
 
     project, wanted = arguments.get("project", "."), arguments["id"]
     try:
@@ -386,11 +375,13 @@ def _story(arguments: dict) -> tuple[str, bool]:
     if kept is None:
         return (f"no board has been run for {project} yet — call `board` first; `story` reads the "
                 "last board and runs nothing"), True
-    code, printed, said = _run_cli(["board", "--json", "--manifest", str(kept), "--project", project])
+    said = io.StringIO()
     try:
-        stories = json.loads(printed)["stories"]
-    except (ValueError, KeyError, TypeError):
-        return _cannot(code, said), True
+        boarded = board(Ask(project=project, manifests=(str(kept),)), say=lambda line: said.write(line + "\n"))
+    except CannotBoard as bad:
+        said.write(f"{bad}\n")
+        return _cannot(EXIT_CANNOT_BOARD, said.getvalue()), True
+    stories = boarded.board.as_dict()["stories"]
     story = stories.get(wanted)
     if story is None:
         return (f"{wanted} is not on the last board. It carries: "
