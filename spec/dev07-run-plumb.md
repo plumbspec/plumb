@@ -1,6 +1,6 @@
 # dev07 · run plumb — the proving pipeline
 
-**Last updated** 2026-10-26 v18
+**Last updated** 2026-12-28 v19
 
 A sub-flow of [A developer's workflow](developer-day.md). Entered from `dev06 · do the work`,
 carrying the configuration, the annotations and the working tree, and entered again from
@@ -75,6 +75,8 @@ Drills down into [dev07-1 · run the suite under observation](dev07-1-run-the-su
   * dev07-1-sr3 - the project's declarations are resolved once, and whichever adapter runs is
     handed the same resolved answers — answers, never questions, because an adapter may run
     apart from the core
+  * dev07-1-sr4 - a project folder that is not there fails the launch before anything runs, and
+    the refusal names it — never a verdict, and never a traceback
 
 #### Non-Functional Requirements
 

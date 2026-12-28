@@ -694,11 +694,25 @@ def cmd_modules(args) -> int:
     return 0
 
 
+def _no_project_folder(args) -> str | None:
+    """What to say where the folder `--project` names is not one, or None. Every command that takes the option
+    is held to it here, ahead of its first step, so a launch that cannot happen is a refusal and not a traceback
+    from whatever tried to work in the folder (`dev07-1-sr4`)."""
+    project = getattr(args, "project", None)
+    if project is None or Path(project).is_dir():
+        return None
+    return f"plumb: {project} is not a folder — --project names the project's folder"
+
+
 def main(argv=None) -> int:
     from plumb.streams import write_utf8
 
     write_utf8()
     args = build_parser().parse_args(argv)
+    refused = _no_project_folder(args)
+    if refused:
+        print(refused, file=sys.stderr)
+        return EXIT_CANNOT_BOARD
     return args.func(args)
 
 
