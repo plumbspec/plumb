@@ -9,6 +9,7 @@ import pytest
 
 from plumb.config import Config, JAVA, PYTHON
 from plumb.scaffold import detect, init, next_steps, render
+from plumb.launchers import java as java_launcher
 
 
 def maven(tmp_path: Path, package: str = "com/acme/orders") -> Path:
@@ -188,7 +189,7 @@ def test_a_failed_helper_reports_why_and_not_only_that_it_failed():
     # stand-in for the call that runs it, so the test holds however the launcher starts it.
     said = []
 
-    launch._run(sys.executable, ["-c", f"import sys; sys.stderr.write({trace!r}); sys.exit(1)"],
+    java_launcher._run(sys.executable, ["-c", f"import sys; sys.stderr.write({trace!r}); sys.exit(1)"],
                 cwd=Path("."), say=said.append, what="observer")
 
     assert any("observer failed (1)" in line for line in said), "the failure must not be silent"
@@ -203,13 +204,13 @@ def test_a_missing_adapter_names_plumbs_install_and_not_the_project(tmp_path, mo
     reported as `observer failed (1)` against a project that was entirely correct."""
     from plumb import launch
 
-    monkeypatch.setattr(launch, "_bundled_jar", lambda: "")
+    monkeypatch.setattr(java_launcher, "_bundled_jar", lambda: "")
     (tmp_path / "classes").mkdir()
     config = Config(root=tmp_path, adapter=JAVA,
                     options={"classpath": "classes", "tests": "classes"})
 
     with pytest.raises(launch.LaunchFailed) as refused:
-        launch._classpath(config)
+        java_launcher._classpath(config)
 
     message = str(refused.value)
     assert "Plumb's installation, not your project" in message, "the adopter must not debug theirs"
@@ -223,14 +224,14 @@ def test_a_project_supplying_the_adapter_itself_is_not_refused(tmp_path, monkeyp
     failure than the one this prevents, and the reference project is entirely relative."""
     from plumb import launch
 
-    monkeypatch.setattr(launch, "_bundled_jar", lambda: "")
+    monkeypatch.setattr(java_launcher, "_bundled_jar", lambda: "")
     supplied = tmp_path / "adapter" / "org" / "plumbspec"
     supplied.mkdir(parents=True)
     (supplied / "PlumbRunner.class").touch()
     config = Config(root=tmp_path, adapter=JAVA,
                     options={"classpath": "adapter", "tests": "adapter"})
 
-    assert "adapter" in launch._classpath(config)
+    assert "adapter" in java_launcher._classpath(config)
 
 
 @lru_cache(maxsize=1)
@@ -327,7 +328,8 @@ def test_a_reactor_module_missing_from_the_classpath_refuses_the_run(tmp_path):
     the observation's.
     """
     from plumb.config import Config
-    from plumb.launch import LaunchFailed, _classpath_parity
+    from plumb.launch import LaunchFailed
+    from plumb.launchers.java import _classpath_parity
 
     root = reactor(tmp_path, "core", "web")
     config = Config.parse('adapter = "java"\n', root=root)
@@ -364,7 +366,8 @@ def test_a_classpath_with_the_build_outputs_out_of_order_is_refused(tmp_path):
     the failure, delivered with a reassurance.
     """
     from plumb.config import Config
-    from plumb.launch import LaunchFailed, _classpath_parity
+    from plumb.launch import LaunchFailed
+    from plumb.launchers.java import _classpath_parity
 
     root = reactor(tmp_path, "web")
     (root / "web" / "target" / "test-classes").mkdir(parents=True)
@@ -394,7 +397,7 @@ def test_the_remedy_prepends_in_the_order_the_build_runs():
     is how the wrong one gets chosen. A remedy that can be pasted has to be the whole classpath,
     already ordered, because that ordering is the thing being corrected.
     """
-    from plumb.launch import _maven_fix
+    from plumb.launchers.java import _maven_fix
 
     remedy = _maven_fix([(Path("web/target/test-classes"), "web"),
                          (Path("web/target/classes"), "web")])
@@ -421,7 +424,7 @@ def test_the_remedy_for_several_modules_reads_every_modules_dependencies(tmp_pat
     """
     import subprocess
 
-    from plumb.launch import _maven_fix
+    from plumb.launchers.java import _maven_fix
 
     for module, deps in (("core", "/m/a.jar:/m/b.jar"), ("web", "/m/c.jar"), ("empty", "")):
         (tmp_path / module / "target").mkdir(parents=True)
@@ -455,7 +458,8 @@ def test_a_module_answered_by_an_installed_jar_says_so(tmp_path):
     """"Add this directory" and "your classpath is serving you a stale jar of your own module" send
     a reader to two different places, and only one of them is where the problem is."""
     from plumb.config import Config
-    from plumb.launch import LaunchFailed, _classpath_parity
+    from plumb.launch import LaunchFailed
+    from plumb.launchers.java import _classpath_parity
 
     root = reactor(tmp_path, "core")
     config = Config.parse('adapter = "java"\n', root=root)
@@ -473,7 +477,7 @@ def test_a_run_wider_than_the_build_is_not_refused(tmp_path):
     """A run narrower than the build's manufactures failures the build does not have. A wider one
     cannot, so it is left alone — `dev07-5-1`, applied to the thing doing the checking."""
     from plumb.config import Config
-    from plumb.launch import _classpath_parity
+    from plumb.launchers.java import _classpath_parity
 
     root = reactor(tmp_path, "core")
     config = Config.parse('adapter = "java"\n', root=root)
@@ -495,7 +499,7 @@ def test_a_project_with_no_build_tool_is_asked_nothing(tmp_path):
     as the former is what left Gradle silently unchecked while `plumb init` was accepting it.
     """
     from plumb.config import Config
-    from plumb.launch import _classpath_parity
+    from plumb.launchers.java import _classpath_parity
 
     (tmp_path / "build").mkdir()
     config = Config.parse('adapter = "java"\n', root=tmp_path)
@@ -511,7 +515,7 @@ def test_the_check_can_be_turned_off_and_says_that_it_was(tmp_path):
     """Refusing is right and it is not infallible. What is not offered is turning it off quietly:
     a board whose run is not the build's must read as one."""
     from plumb.config import Config
-    from plumb.launch import _classpath_parity
+    from plumb.launchers.java import _classpath_parity
 
     root = reactor(tmp_path, "core")
     config = Config.parse('adapter = "java"\n\n[java]\ncheck_classpath = false\n', root=root)
@@ -559,7 +563,8 @@ def test_gradle_resources_left_off_the_classpath_refuse_the_run(tmp_path):
     (a secondary Flyway migration tier) arriving as the ordinary outcome.
     """
     from plumb.config import Config
-    from plumb.launch import LaunchFailed, _classpath_parity
+    from plumb.launch import LaunchFailed
+    from plumb.launchers.java import _classpath_parity
 
     root = gradle(tmp_path, "core")
     config = Config.parse('adapter = "java"\n', root=root)
@@ -579,7 +584,8 @@ def test_a_gradle_subproject_missing_entirely_is_named(tmp_path):
     """`include` is how Gradle says a project exists. A classpath carrying one of two subprojects
     is answering for a subset of the build while presenting itself as answering for all of it."""
     from plumb.config import Config
-    from plumb.launch import LaunchFailed, _classpath_parity
+    from plumb.launch import LaunchFailed
+    from plumb.launchers.java import _classpath_parity
 
     root = gradle(tmp_path, "core", "web")
     config = Config.parse('adapter = "java"\n', root=root)
@@ -600,7 +606,8 @@ def test_the_kotlin_dsl_declares_projects_the_same_way(tmp_path):
     Groovy form would report a multi-project Kotlin build as a single project, which is the exact
     shape of silence this check exists to end."""
     from plumb.config import Config
-    from plumb.launch import LaunchFailed, _classpath_parity
+    from plumb.launch import LaunchFailed
+    from plumb.launchers.java import _classpath_parity
 
     root = gradle(tmp_path, "core", kotlin_dsl=True)
     config = Config.parse('adapter = "java"\n', root=root)
@@ -615,7 +622,7 @@ def test_the_kotlin_dsl_declares_projects_the_same_way(tmp_path):
 def test_a_gradle_build_with_everything_on_the_classpath_passes(tmp_path):
     """It has to be quiet on a healthy build, or it is a standing refusal people turn off."""
     from plumb.config import Config
-    from plumb.launch import _classpath_parity
+    from plumb.launchers.java import _classpath_parity
 
     root = gradle(tmp_path, "core")
     config = Config.parse('adapter = "java"\n', root=root)
@@ -634,7 +641,7 @@ def test_an_output_directory_the_build_never_wrote_is_not_demanded(tmp_path):
     test resources has no `build/resources/test`, and demanding one would refuse a healthy build
     for the shape of somebody else's."""
     from plumb.config import Config
-    from plumb.launch import _classpath_parity
+    from plumb.launchers.java import _classpath_parity
 
     root = gradle(tmp_path, "core")
     import shutil

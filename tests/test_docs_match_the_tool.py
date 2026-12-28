@@ -19,6 +19,7 @@ import pytest
 
 from plumb import cli
 from plumb.core.gate import ALL_CODES
+from plumb.launchers import java as java_launcher
 
 DOCS = Path(__file__).resolve().parent.parent / "docs"
 #: The pages that document a command surface. Two, because the tool has two audiences and they are
@@ -331,7 +332,7 @@ def test_the_documented_maven_recipe_is_the_order_the_guard_demands():
     """The tutorial's classpath line, held against the remedy the tool prints for the same fault.
 
     `getting-started.md` taught `printf ':target/classes:target/test-classes' >> …` for a year —
-    main ahead of test, which is the exact order `launch._shadowed` refuses and which
+    main ahead of test, which is the exact order `java_launcher._shadowed` refuses and which
     `BUILD_TOOLS` records as the correction the tool's own hint had to make. A reader following
     the page produced a classpath the tool was written to reject, and the failure it produces on
     a project without the guard is a suite that loads production configuration under test.
@@ -339,7 +340,7 @@ def test_the_documented_maven_recipe_is_the_order_the_guard_demands():
     Asserted against the generated remedy rather than a string typed here, so the page cannot
     drift from the tool by either of them moving.
     """
-    from plumb.launch import _maven_fix
+    from plumb.launchers.java import _maven_fix
 
     page = (DOCS / "getting-started.md").read_text(encoding="utf-8")
     remedy = _maven_fix([])

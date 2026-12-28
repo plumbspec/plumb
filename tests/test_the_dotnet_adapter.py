@@ -32,6 +32,7 @@ import time
 from pathlib import Path
 
 import pytest
+from plumb.launchers import dotnet as dotnet_launcher
 
 REPO = Path(__file__).resolve().parent.parent
 DOTNET = REPO / "adapters" / "dotnet"
@@ -50,7 +51,7 @@ def _here():
     from plumb.launch import LaunchFailed
 
     try:
-        return launch._engine_platform().rid, launch._instrumenter_files(launch._engine_platform().rid)[0]
+        return dotnet_launcher._engine_platform().rid, dotnet_launcher._instrumenter_files(dotnet_launcher._engine_platform().rid)[0]
     except LaunchFailed:
         return None, None
 
@@ -570,7 +571,7 @@ def _built_sample(root: Path) -> Path:
 def _parity(root: Path):
     sys.path.insert(0, str(REPO / "src"))
     from plumb.config import Config
-    from plumb.launch import _runtime_parity
+    from plumb.launchers.dotnet import _runtime_parity
 
     config = Config.find(root)
     said: list[str] = []
@@ -686,7 +687,8 @@ def test_a_platform_the_engine_is_not_shipped_for_is_refused_by_name(monkeypatch
     import platform
 
     sys.path.insert(0, str(REPO / "src"))
-    from plumb.launch import LaunchFailed, _engine_platform
+    from plumb.launch import LaunchFailed
+    from plumb.launchers.dotnet import _engine_platform
 
     monkeypatch.setattr(platform, "system", lambda: system)
     monkeypatch.setattr(platform, "machine", lambda: machine)
@@ -702,7 +704,8 @@ def test_a_restore_without_the_engine_is_refused_by_name(tmp_path):
     """The engine comes with the test SDK the project restores (`dev00-1-1-ur08`); a restore that
     lacks it is named, with what brings it, rather than found missing inside the testhost."""
     sys.path.insert(0, str(REPO / "src"))
-    from plumb.launch import LaunchFailed, _engine, _engine_platform
+    from plumb.launch import LaunchFailed
+    from plumb.launchers.dotnet import _engine, _engine_platform
 
     root = _built_sample(tmp_path)
     assets = root / "sample" / "Tests" / "obj" / "project.assets.json"
@@ -720,7 +723,7 @@ def test_a_profiler_already_configured_is_never_displaced(monkeypatch, tmp_path)
     """`dev07-1-3-sr12`: an engine already configured is joined; any other profiler is left as it
     is, and the run goes unobserved and says so (`nfr2`), rather than plumb taking its place."""
     sys.path.insert(0, str(REPO / "src"))
-    from plumb.launch import ENGINE_CLASS, _Platform, _profiler_variables
+    from plumb.launchers.dotnet import ENGINE_CLASS, _Platform, _profiler_variables
 
     where = _Platform("linux-x64", "ubuntu/x64/libInstrumentationEngine.so", "64")
     args = (tmp_path / "engine.so", tmp_path / "PlumbInstrumenter.so", where, tmp_path / "plan",
@@ -744,10 +747,10 @@ def _engine_needing(monkeypatch, tmp_path, missing):
     sys.path.insert(0, str(REPO / "src"))
     from plumb import launch
 
-    monkeypatch.setattr(launch, "_needed", lambda engine: ["libc.so.6", "libxml2.so.2"])
-    monkeypatch.setattr(launch, "_loadable", lambda name: name not in missing)
+    monkeypatch.setattr(dotnet_launcher, "_needed", lambda engine: ["libc.so.6", "libxml2.so.2"])
+    monkeypatch.setattr(dotnet_launcher, "_loadable", lambda name: name not in missing)
     monkeypatch.delenv("CORECLR_ENABLE_PROFILING", raising=False)
-    where = launch._Platform("linux-x64", "ubuntu/x64/libInstrumentationEngine.so", "64")
+    where = dotnet_launcher._Platform("linux-x64", "ubuntu/x64/libInstrumentationEngine.so", "64")
     instrumenter = tmp_path / "instrumenter" / "linux-x64" / "PlumbInstrumenter.so"
     instrumenter.parent.mkdir(parents=True)
     said: list[str] = []
@@ -767,9 +770,9 @@ def test_a_library_the_engine_needs_and_the_machine_lacks_is_supplied_to_the_run
     (carried / "libxml2.so.2").write_bytes(b"\x7fELF")
     monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/theirs")
 
-    variables = launch._profiler_variables(*args)
+    variables = dotnet_launcher._profiler_variables(*args)
     assert variables["LD_LIBRARY_PATH"] == f"{carried}{os.pathsep}/opt/theirs", variables
-    assert variables["CORECLR_PROFILER"] == launch.ENGINE_CLASS, "the run is still observed"
+    assert variables["CORECLR_PROFILER"] == dotnet_launcher.ENGINE_CLASS, "the run is still observed"
     assert any("libxml2.so.2" in line and "carries" in line for line in said), said
     assert os.environ["LD_LIBRARY_PATH"] == "/opt/theirs", "plumb's own process is left as it was"
 
@@ -779,7 +782,7 @@ def test_a_library_the_engine_needs_and_the_adapter_does_not_carry_is_named(monk
     """`dev07-1-3-sr17`: named before the suite is launched, and the suite runs unobserved
     (`nfr2`) — rather than an engine that never loaded and a board that cannot say why."""
     launch, args, said = _engine_needing(monkeypatch, tmp_path, {"libxml2.so.2"})
-    assert launch._profiler_variables(*args) == {}, "an engine that cannot load is not configured"
+    assert dotnet_launcher._profiler_variables(*args) == {}, "an engine that cannot load is not configured"
     told = "\n".join(said)
     assert "libxml2.so.2" in told and "unobserved" in told, said
 
@@ -789,8 +792,8 @@ def test_a_machine_that_can_load_what_the_engine_needs_is_given_nothing_more(mon
     launch, args, said = _engine_needing(monkeypatch, tmp_path, set())
     (args[1].parent / "lib").mkdir()
     (args[1].parent / "lib" / "libxml2.so.2").write_bytes(b"\x7fELF")
-    variables = launch._profiler_variables(*args)
-    assert "LD_LIBRARY_PATH" not in variables and variables["CORECLR_PROFILER"] == launch.ENGINE_CLASS
+    variables = dotnet_launcher._profiler_variables(*args)
+    assert "LD_LIBRARY_PATH" not in variables and variables["CORECLR_PROFILER"] == dotnet_launcher.ENGINE_CLASS
     assert not any("libxml2" in line for line in said), said
 
 
@@ -802,7 +805,7 @@ def test_what_the_engine_needs_is_read_from_the_engine_itself(tmp_path):
     """Read from the engine the project restored, not from a table of versions: a later release
     that needs something else is read the same way."""
     sys.path.insert(0, str(REPO / "src"))
-    from plumb.launch import _engine, _engine_platform, _needed
+    from plumb.launchers.dotnet import _engine, _engine_platform, _needed
 
     root = _built_sample(tmp_path)
     engine = _engine(root / "sample/Tests/bin/Debug/net6.0/Tests.dll", _engine_platform())
@@ -814,7 +817,7 @@ def test_what_is_not_a_library_reads_as_needing_nothing(tmp_path):
     """So the check never stands between a run and its suite — on any platform, and for the engine
     itself where nothing of it is needed from the system."""
     sys.path.insert(0, str(REPO / "src"))
-    from plumb.launch import _needed
+    from plumb.launchers.dotnet import _needed
 
     (tmp_path / "not-elf").write_text("plain text")
     assert _needed(tmp_path / "not-elf") == [] and _needed(tmp_path / "absent") == []
@@ -852,7 +855,7 @@ def test_the_suite_looks_for_the_instrumenter_of_the_platform_it_is_on(monkeypat
     so what these tests look for is what a board there would load."""
     from plumb import launch
 
-    monkeypatch.setattr(launch, "_engine_platform", lambda: launch._Platform(rid, "engine", "64"))
+    monkeypatch.setattr(dotnet_launcher, "_engine_platform", lambda: dotnet_launcher._Platform(rid, "engine", "64"))
     assert _here() == (rid, library)
 
 
@@ -864,7 +867,7 @@ def test_a_platform_the_engine_is_not_shipped_for_is_skipped_by_name_and_never_r
     def refused():
         raise LaunchFailed("not shipped for this platform")
 
-    monkeypatch.setattr(launch, "_engine_platform", refused)
+    monkeypatch.setattr(dotnet_launcher, "_engine_platform", refused)
     assert _here() == (None, None), "no library is guessed, so the mark skips and says why"
 
 

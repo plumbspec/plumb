@@ -160,7 +160,7 @@ def test_a_java_project_whose_modules_compile_separately_names_every_root(tmp_pa
     """
     import os
 
-    from plumb.launch import _test_roots
+    from plumb.launchers.java import _test_roots
 
     for name in ("alpha", "beta"):
         (tmp_path / name).mkdir()
@@ -182,7 +182,7 @@ def test_a_tests_key_that_is_not_a_path_is_refused_by_name(tmp_path):
     The config reader refuses an unknown adapter by name, so the standard existed and this path
     had missed it — and a stack trace sends a reader into our source rather than to their file.
     """
-    from plumb.launch import _test_roots
+    from plumb.launchers.java import _test_roots
 
     (tmp_path / "alpha").mkdir()
     config = Config.parse('adapter = "java"\n', root=tmp_path)

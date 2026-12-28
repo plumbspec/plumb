@@ -14,6 +14,8 @@ import time
 import pytest
 
 from plumb import launch
+from plumb.launchers import java as java_launcher
+from plumb.launchers import dotnet as dotnet_launcher
 from plumb.adapters.python.mutation import RESCUE
 
 
@@ -55,7 +57,7 @@ def test_an_interrupted_mutation_phase_puts_the_source_back(tmp_path, monkeypatc
 
     monkeypatch.setattr(launch.subprocess, "Popen", watching)
     with pytest.raises(KeyboardInterrupt):
-        launch._run("sleep", ["30"], cwd=tmp_path, say=said.append, what="mutation",
+        java_launcher._run("sleep", ["30"], cwd=tmp_path, say=said.append, what="mutation",
                     stream=True, restore_in=work)
 
     assert children and children[0].poll() is not None, "the child was left running"
@@ -229,7 +231,7 @@ def test_a_run_that_outlives_its_limit_stops_what_it_started_not_just_the_runner
     command = ["sh", "-c", f"sleep 120 & echo $! > {pidfile}; wait"]
 
     with pytest.raises(subprocess.TimeoutExpired):
-        launch._run_tree(command, cwd=tmp_path, stdout=subprocess.DEVNULL, timeout=1.5)
+        dotnet_launcher._run_tree(command, cwd=tmp_path, stdout=subprocess.DEVNULL, timeout=1.5)
 
     grandchild = int(pidfile.read_text())
     try:

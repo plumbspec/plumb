@@ -14,6 +14,7 @@ import time
 import pytest
 
 from plumb import launch, runs
+from plumb.launchers import java as java_launcher
 from plumb.adapters.python.mutation import RESCUE
 from plumb.config import Config
 
@@ -186,7 +187,7 @@ def test_a_parked_original_is_restored_only_once_its_run_has_gone(project):
         mutated = source.read_text()
         said = []
 
-        launch._recover_dead(config, said.append)
+        java_launcher._recover_dead(config, said.append)
 
         assert source.read_text() == mutated, (
             "a run in progress was recovered from under itself, and its mutant was lost mid-run")
@@ -200,7 +201,7 @@ def test_a_parked_original_is_restored_only_once_its_run_has_gone(project):
     (gone / RESCUE).write_text(f"{source}\nclass A {{ }}\n")
     said = []
 
-    launch._recover_dead(config, said.append)
+    java_launcher._recover_dead(config, said.append)
 
     assert source.read_text() == "class A { }\n", "the dead run's mutant was left in the source"
     assert not (gone / RESCUE).exists()

@@ -15,8 +15,10 @@ import pytest
 
 from plumb import runfile
 from plumb.config import Config
-from plumb.launch import (_absolute, _bundled_jar, _interpreter, _own_path, _shadowing_root,
-                          _subprocess_path)
+from plumb.launchers import dotnet as dotnet_launcher
+from plumb.launchers.java import _bundled_jar
+from plumb.launchers.python import (_absolute, _interpreter, _own_path, _shadowing_root,
+                                    _subprocess_path)
 
 
 @pytest.mark.proves("dev07-3-3", depth="component")
@@ -323,7 +325,7 @@ def test_the_dotnet_adapter_is_fetched_for_its_platform_checked_and_unpacked(tmp
     SHA256SUMS and unpacks it to a cache keyed by version — the collector beside its runtime config,
     the instrumenter beside the config the engine finds it by. Which verification ran is said
     (`dev00-1-1-ur03`)."""
-    from plumb.launch import _fetched_dotnet
+    from plumb.launchers.dotnet import _fetched_dotnet
 
     _release(tmp_path, monkeypatch)
     _no_gpg(tmp_path, monkeypatch)
@@ -346,7 +348,7 @@ def test_the_dotnet_adapter_is_fetched_for_its_platform_checked_and_unpacked(tmp
 
 @pytest.mark.proves("dev00-1-1", depth="unit")
 def test_once_unpacked_the_adapter_is_read_from_the_cache_without_the_host(tmp_path, monkeypatch):
-    from plumb.launch import _fetched_dotnet
+    from plumb.launchers.dotnet import _fetched_dotnet
 
     release = _release(tmp_path, monkeypatch)
     _no_gpg(tmp_path, monkeypatch)
@@ -362,7 +364,7 @@ def test_once_unpacked_the_adapter_is_read_from_the_cache_without_the_host(tmp_p
 def test_a_cache_missing_a_file_is_fetched_again(tmp_path, monkeypatch):
     """Half a pair is as broken as none: the runtime loads the collector beside its runtime config,
     and the engine loads the instrumenter by the path its config names relative to itself."""
-    from plumb.launch import _fetched_dotnet
+    from plumb.launchers.dotnet import _fetched_dotnet
 
     _release(tmp_path, monkeypatch)
     _no_gpg(tmp_path, monkeypatch)
@@ -374,7 +376,8 @@ def test_a_cache_missing_a_file_is_fetched_again(tmp_path, monkeypatch):
 
 @pytest.mark.proves("dev00-1-1", depth="unit")
 def test_a_zip_that_does_not_match_its_checksum_is_refused_and_nothing_unpacked(tmp_path, monkeypatch):
-    from plumb.launch import LaunchFailed, _fetched_dotnet
+    from plumb.launch import LaunchFailed
+    from plumb.launchers.dotnet import _fetched_dotnet
 
     _release(tmp_path, monkeypatch, sums=f"{'a' * 64}  plumb-dotnet-linux-x64.zip\n")
     _no_gpg(tmp_path, monkeypatch)
@@ -386,7 +389,8 @@ def test_a_zip_that_does_not_match_its_checksum_is_refused_and_nothing_unpacked(
 @pytest.mark.proves("dev00-1-1", depth="unit")
 def test_a_platform_the_release_publishes_no_adapter_for_is_not_built_yet(tmp_path, monkeypatch):
     """`dev00-1-1-sr6`: refused by name as not built yet, with the platforms that are."""
-    from plumb.launch import LaunchFailed, _fetched_dotnet
+    from plumb.launch import LaunchFailed
+    from plumb.launchers.dotnet import _fetched_dotnet
 
     _release(tmp_path, monkeypatch)
     _no_gpg(tmp_path, monkeypatch)
@@ -397,7 +401,8 @@ def test_a_platform_the_release_publishes_no_adapter_for_is_not_built_yet(tmp_pa
 
 @pytest.mark.proves("dev00-1-1", depth="unit")
 def test_a_zip_lacking_a_file_it_is_read_with_is_refused_and_nothing_unpacked(tmp_path, monkeypatch):
-    from plumb.launch import LaunchFailed, _fetched_dotnet
+    from plumb.launch import LaunchFailed
+    from plumb.launchers.dotnet import _fetched_dotnet
 
     lacking = {k: v for k, v in DOTNET_ZIP.items() if not k.endswith(".config")}
     _release(tmp_path, monkeypatch, lacking)
@@ -411,7 +416,8 @@ def test_a_zip_lacking_a_file_it_is_read_with_is_refused_and_nothing_unpacked(tm
 def test_an_unreachable_release_names_the_install_and_how_to_repair_it(tmp_path, monkeypatch):
     """`dev00-1-1-ur07`: the URL it could not reach, and where an unpacked copy would be read from —
     a repair the adopter can perform themselves (`dev00-1-1-nfr2`)."""
-    from plumb.launch import LaunchFailed, _fetched_dotnet
+    from plumb.launch import LaunchFailed
+    from plumb.launchers.dotnet import _fetched_dotnet
 
     _release(tmp_path, monkeypatch)
     _no_gpg(tmp_path, monkeypatch)
@@ -427,7 +433,7 @@ def test_an_unreachable_release_names_the_install_and_how_to_repair_it(tmp_path,
 def test_the_signature_is_checked_against_the_release_key_when_gpg_can(tmp_path, monkeypatch):
     """`dev00-1-1-nfr1`: the signature runs when it can — matched against the primary key, the last
     field of VALIDSIG, because the signing subkey is meant to rotate."""
-    from plumb.launch import _fetched_dotnet
+    from plumb.launchers.dotnet import _fetched_dotnet
 
     _release(tmp_path, monkeypatch, signed=True)
     _gpg(tmp_path, monkeypatch)
@@ -439,7 +445,8 @@ def test_the_signature_is_checked_against_the_release_key_when_gpg_can(tmp_path,
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in gpg is a shell script")
 @pytest.mark.proves("dev00-1-1", depth="unit")
 def test_a_signature_that_does_not_verify_is_refused_and_nothing_unpacked(tmp_path, monkeypatch):
-    from plumb.launch import LaunchFailed, _fetched_dotnet
+    from plumb.launch import LaunchFailed
+    from plumb.launchers.dotnet import _fetched_dotnet
 
     _release(tmp_path, monkeypatch, signed=True)
     _gpg(tmp_path, monkeypatch, valid=False)
@@ -453,7 +460,8 @@ def test_a_signature_that_does_not_verify_is_refused_and_nothing_unpacked(tmp_pa
 def test_a_signed_release_and_no_copy_of_its_key_is_a_keyring_problem_said_as_that(tmp_path, monkeypatch):
     """As the installer says it: the release is signed and this machine cannot check it, which is
     not the same as a release that failed to verify."""
-    from plumb.launch import LaunchFailed, _fetched_dotnet
+    from plumb.launch import LaunchFailed
+    from plumb.launchers.dotnet import _fetched_dotnet
 
     _release(tmp_path, monkeypatch, signed=True)
     _gpg(tmp_path, monkeypatch, has_key=False)
@@ -463,7 +471,7 @@ def test_a_signed_release_and_no_copy_of_its_key_is_a_keyring_problem_said_as_th
 
 @pytest.mark.proves("dev00-1-1", depth="unit")
 def test_the_tool_pins_the_key_the_install_docs_publish():
-    from plumb.launch import RELEASE_KEY as pinned
+    from plumb.launchers.dotnet import RELEASE_KEY as pinned
 
     published = (Path(__file__).parents[1] / "docs" / "installing.md").read_text()
     assert pinned == RELEASE_KEY
@@ -485,7 +493,7 @@ def _boarded_as_installed(tmp_path, monkeypatch, capsys, *, rid=None, unreachabl
     from plumb.launch import LaunchFailed
 
     try:
-        here = launch._engine_platform().rid
+        here = dotnet_launcher._engine_platform().rid
     except LaunchFailed:
         pytest.skip("this machine is a platform the engine is not shipped for")
     _release(tmp_path, monkeypatch, rid=rid or here, **release)
@@ -497,7 +505,7 @@ def _boarded_as_installed(tmp_path, monkeypatch, capsys, *, rid=None, unreachabl
     (root / "plumb.toml").write_text('adapter = "dotnet"\n[dotnet]\ntests = "tests/Tests.dll"\n')
     installed = tmp_path / "plumb.pyz"
     installed.write_bytes(b"")
-    monkeypatch.setattr(launch, "_archive", lambda: installed)
+    monkeypatch.setattr(dotnet_launcher, "_archive", lambda: installed)
     return here, cli.main(["board", "--project", str(root)]), capsys.readouterr().err
 
 
@@ -509,7 +517,7 @@ def test_a_board_run_refuses_an_adapter_that_does_not_match_its_checksum(tmp_pat
     nothing it downloaded is left in the cache."""
     from plumb import cli, launch
 
-    rid = launch._engine_platform().rid
+    rid = dotnet_launcher._engine_platform().rid
     _no_gpg(tmp_path, monkeypatch)
     _, code, said = _boarded_as_installed(tmp_path, monkeypatch, capsys,
                                           sums=f"{'a' * 64}  plumb-dotnet-{rid}.zip\n")

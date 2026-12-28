@@ -13,6 +13,7 @@ import pytest
 
 import plumb
 from plumb import launch, runs
+from plumb.launchers import java as java_launcher
 from plumb.config import Config
 
 
@@ -28,7 +29,7 @@ def project(tmp_path):
 
 def _note(project):
     said = []
-    launch._build_note(Config.find(project), [project / "target" / "classes"], said.append)
+    java_launcher._build_note(Config.find(project), [project / "target" / "classes"], said.append)
     return said
 
 
@@ -91,7 +92,7 @@ def test_the_record_is_kept_outside_the_project_and_a_missing_build_is_no_crash(
     _note(project)
     _note(project)
     said = []
-    launch._build_note(Config.find(project), [tmp_path / "does-not-exist"], said.append)
+    java_launcher._build_note(Config.find(project), [tmp_path / "does-not-exist"], said.append)
 
     assert _tree(project) == before, "the tool wrote into the adopter's tree (`dev00-1-2`)"
     assert said == [], "a build that is not there has nothing to be stale"

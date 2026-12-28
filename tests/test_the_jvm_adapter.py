@@ -24,6 +24,7 @@ import time
 from pathlib import Path
 
 import pytest
+from plumb.launchers import java as java_launcher
 
 REPO = Path(__file__).resolve().parent.parent
 JAVA = REPO / "adapters" / "java"
@@ -309,7 +310,7 @@ def _mutants_of(tmp_path, name, source, scope):
     builds, which a shared directory cannot say. The adapter is on the compile classpath because the
     reach probe in each mutant calls into it.
     """
-    from plumb.launch import _compiling_classpath
+    from plumb.launchers.java import _compiling_classpath
 
     work = tmp_path / name
     work.mkdir()
@@ -1077,10 +1078,10 @@ def test_a_mutation_that_changes_nothing_is_never_generated():
         "  }\n}\n")
     adapter = JAVA / "adapter" / "target" / "classes"
     # The compiler tree API this reads is an exported package from Java 9 and sits in `tools.jar`
-    # below it, on nobody's classpath. `launch._compiling_classpath` arranges that for the product
+    # below it, on nobody's classpath. `java_launcher._compiling_classpath` arranges that for the product
     # — `dev07-3-1-sr3` says holding at the floor is ours to arrange — and a harness that skips it
     # tests the adapter on a classpath the tool never gives it.
-    from plumb.launch import _compiling_classpath
+    from plumb.launchers.java import _compiling_classpath
 
     cp = _compiling_classpath(shutil.which("java"), f"{adapter}{os.pathsep}{harness}")
     assert subprocess.run(["javac", "-cp", cp, "-d", str(harness),
@@ -1197,7 +1198,7 @@ def test_a_parked_original_comes_back_byte_for_byte(tmp_path, charset, encoding_
     Both cases are asserted: a source in UTF-8 under a default that is not, and a source that is
     not UTF-8 at all under one that is. Neither may depend on the machine.
     """
-    from plumb.launch import _compiling_classpath
+    from plumb.launchers.java import _compiling_classpath
 
     work = tmp_path / "w"
     (work / "org" / "plumbspec").mkdir(parents=True)

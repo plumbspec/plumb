@@ -34,6 +34,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from plumb.launchers import dotnet as dotnet_launcher
 
 REPO = Path(__file__).resolve().parent.parent
 COLLECTOR = REPO / "adapters" / "dotnet" / "build" / "PlumbSpec.Adapter.dll"
@@ -49,7 +50,7 @@ def _where():
     from plumb.launch import LaunchFailed
 
     try:
-        return launch._engine_platform()
+        return dotnet_launcher._engine_platform()
     except LaunchFailed:
         return None
 
@@ -152,7 +153,7 @@ def _run(config: Path, work: Path, *extra: str, project: Path = SAMPLE
     # assertion below would read as the instrumenter's failure rather than the machine's.
     from plumb import launch
     told: list[str] = []
-    supplied = launch._engine_libraries(_engine(project), config.parent / "lib", told.append)
+    supplied = dotnet_launcher._engine_libraries(_engine(project), config.parent / "lib", told.append)
     assert supplied is not None, told
     variables.update(supplied)
     settings.write_text(
