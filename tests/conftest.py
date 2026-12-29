@@ -98,3 +98,59 @@ def runnable_tmp(tmp_path, request):
     mine = Path(tempfile.mkdtemp(dir=here, prefix=request.node.name[:40] + "-"))
     request.addfinalizer(lambda: shutil.rmtree(mine, ignore_errors=True))
     return mine
+
+
+# ---- the tests that run a mutation pass --------------------------------------------------------------------------------------
+#
+# A mutation pass runs the tests again for every change it makes, so a test of one is the most expensive kind this suite has: real
+# worker processes, real builds, real trials. They are marked `mutation` and they run, because what they prove is part of the
+# verdict (`dev07-2-1` to `dev07-2-3` read unproven without them) and the suite is spread over the cores. A person changing
+# something they do not touch leaves them out with `-m "not mutation"`.
+#
+# What belongs is decided here and not at each test, so a new test of the same kind is in the category by what it is.
+MUTATION_FILES = {
+    "test_dotnet_mutation_shapes", "test_dotnet_mutation_worker", "test_java_worker", "test_java_primitives",
+    "test_mutation_across_stories",
+}
+#: Files that hold the one set of checks every worker answers: the fake worker is the protocol, held in a moment, and the real
+#: ones are what each language's worker costs.
+MUTATION_WORKERS = {"test_mutation_wire_conformance", "test_mutation_wire_transcripts"}
+#: Files that mix, and the words in a test's name that say it runs a pass.
+MUTATION_NAMED = {
+    "test_the_jvm_adapter": ("mutat",),
+    "test_launch_interrupt": ("mutation",),
+    "test_end_to_end": ("mutation", "mutant", "survivor"),
+}
+MUTATION_FIXTURES = {"mutated", "mutated_board"}
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "mutation: runs a mutation pass, the most expensive kind of test here; leave out with -m 'not mutation'")
+
+
+def _runs_a_mutation_pass(item) -> bool:
+    module = item.module.__name__.rsplit(".", 1)[-1]
+    if module in MUTATION_FILES or MUTATION_FIXTURES & set(getattr(item, "fixturenames", ())):
+        return True
+    if module in MUTATION_WORKERS:
+        worker = getattr(getattr(item, "callspec", None), "params", {}).get("worker")
+        return worker is not None and worker.name != "fake"
+    return any(word in item.name for word in MUTATION_NAMED.get(module, ()))
+
+
+def _group(item) -> str:
+    """What must run on one process when the suite is spread over several (`--dist loadgroup`).
+
+    A file, because the tests in one share what they build and what they board. The files that hold one check for every worker
+    split by worker, because each is its own program over its own project and the biggest of them is a third of the suite.
+    """
+    module = item.module.__name__.rsplit(".", 1)[-1]
+    worker = getattr(getattr(item, "callspec", None), "params", {}).get("worker")
+    return f"{module}-{worker.name}" if module in MUTATION_WORKERS and worker is not None else module
+
+
+def pytest_collection_modifyitems(config, items):
+    for item in items:
+        item.add_marker(pytest.mark.xdist_group(_group(item)))
+        if _runs_a_mutation_pass(item):
+            item.add_marker(pytest.mark.mutation)

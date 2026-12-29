@@ -106,8 +106,24 @@ def test_a_state_machines_plumbing_is_not_a_site_and_what_is_the_persons_is(wire
     source = (Path(_dotnet_built()[0]) / "Shop" / "Shapes.cs").read_text().splitlines()
     line = next(number for number, text in enumerate(source, 1) if "return n > 2 ? 1 : 0;" in text)
     sites = wire.call("sites", {"scope": ["Shop.Shapes.Later"]})["sites"]
-    assert "comparison" in {site["kind"] for site in sites}, sites
+    assert {"comparison", "return"} <= {site["kind"] for site in sites}, sites
     assert {site["line"] for site in sites} == {line}, sites
+
+
+@pytest.mark.proves("dev07-2-3", depth="component")
+@pytest.mark.parametrize("member", ("LaterNothing", "LaterNull"))
+def test_an_async_method_with_no_value_to_change_has_no_return_site(wire, member):
+    """No value leaves `Task`, and a `return null` made null again is the same program, so neither is a mutant."""
+    sites = wire.call("sites", {"scope": [f"Shop.Shapes.{member}"]})["sites"]
+    assert "return" not in {site["kind"] for site in sites}, sites
+
+
+@pytest.mark.proves("dev07-2-3", depth="component")
+@pytest.mark.parametrize("member,returned", (("LaterTwice", "numeric"), ("LaterSame", "boolean"),
+                                             ("LaterName", "other"), ("LaterValue", "numeric")))
+def test_an_async_return_says_what_kind_of_value_it_is(wire, member, returned):
+    sites = wire.call("sites", {"scope": [f"Shop.Shapes.{member}"]})["sites"]
+    assert [site["returned"] for site in sites if site["kind"] == "return"] == [returned], sites
 
 
 @pytest.mark.proves("dev07-2-3", depth="component")

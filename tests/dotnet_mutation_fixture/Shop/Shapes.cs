@@ -38,5 +38,43 @@ namespace Shop
             await System.Threading.Tasks.Task.Yield();
             return n > 2 ? 1 : 0;
         }
+
+        // What an async method returns leaves by `SetResult`, not by `ret`: one of each kind of value, and the two that have none to change.
+        public static async System.Threading.Tasks.Task<int> LaterTwice(int n)
+        {
+            await System.Threading.Tasks.Task.Yield();
+            return n * 2;
+        }
+
+        public static async System.Threading.Tasks.Task<bool> LaterSame(int a, int b)
+        {
+            await System.Threading.Tasks.Task.Yield();
+            return a == b;
+        }
+
+        public static async System.Threading.Tasks.Task<string> LaterName(string n)
+        {
+            await System.Threading.Tasks.Task.Yield();
+            return n + "!";
+        }
+
+        public static async System.Threading.Tasks.ValueTask<int> LaterValue(int n)
+        {
+            await System.Threading.Tasks.Task.Yield();
+            return n * 2;
+        }
+
+        /// <summary>No value leaves, so there is none to change.</summary>
+        public static async System.Threading.Tasks.Task LaterNothing()
+        {
+            await System.Threading.Tasks.Task.Yield();
+        }
+
+        /// <summary>A null made null again is the same program, so it is not a mutant.</summary>
+        public static async System.Threading.Tasks.Task<string> LaterNull()
+        {
+            await System.Threading.Tasks.Task.Yield();
+            return null;
+        }
     }
 }

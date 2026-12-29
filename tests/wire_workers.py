@@ -163,13 +163,22 @@ def _third_party() -> list:
     return listed.read_text().strip().split(os.pathsep) if listed.is_file() else []
 
 
-def _java(folder: Path) -> Fixture:
-    import pytest
+_JAVA_BUILT: list = []
 
-    javac = shutil.which("javac")
-    if javac is None or not _JAVA_ADAPTER.is_dir() or not _third_party():
-        pytest.skip("the Java worker needs a JDK and `mvn -f adapters/java/pom.xml package` to have run")
-    root = folder / "project"
+
+def _java_built(javac: str) -> Path:
+    """The Java project, written and compiled once for the whole session.
+
+    A build is a second and a half and every test wants the same one, so each copies it: what a test does to its copy is its own,
+    and the classes do not know where they sit.
+    """
+    if _JAVA_BUILT:
+        return _JAVA_BUILT[0]
+    import atexit
+    import tempfile
+
+    root = Path(tempfile.mkdtemp(prefix="plumb-java-fixture-")) / "project"
+    atexit.register(shutil.rmtree, root.parent, True)
     for name, text in _JAVA_SOURCES.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(text)
@@ -179,6 +188,18 @@ def _java(folder: Path) -> Fixture:
         built = subprocess.run([javac, "-nowarn", "-d", str(root / "target" / out), "-cp", os.pathsep.join(filter(None, [ahead, libraries])),
                                 *map(str, files)], capture_output=True, text=True)
         assert built.returncode == 0, built.stderr
+    _JAVA_BUILT.append(root)
+    return root
+
+
+def _java(folder: Path) -> Fixture:
+    import pytest
+
+    javac = shutil.which("javac")
+    if javac is None or not _JAVA_ADAPTER.is_dir() or not _third_party():
+        pytest.skip("the Java worker needs a JDK and `mvn -f adapters/java/pom.xml package` to have run")
+    root = folder / "project"
+    shutil.copytree(_java_built(javac), root)
     return Fixture(root=root, watch=("src/main/java/shop/Calc.java", "src/main/java/shop/Rules.java"),
                    scope=("shop.Calc#over", "shop.Rules#allowed"), sites=_JAVA_SITES, mutation=_JAVA_FLIP,
                    unbuildable=_JAVA_UNBUILDABLE, notices=(_junit("CalcTest", "overFive"), _junit("CalcTest", "overSix")),

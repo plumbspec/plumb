@@ -29,7 +29,8 @@ dependencies = []
 [project.optional-dependencies]
 # `>=8` rather than `>=9`: pytest 9 does not reach 3.9, so pinning it made
 # `pip install plumbspec[dev]` unsatisfiable on the floor this project declares one line above.
-dev = ["pytest>=8"]
+# `pytest-xdist` is how the suite is spread over the cores (see CONTRIBUTING); nothing at run time needs it.
+dev = ["pytest>=8", "pytest-xdist>=3"]
 
 # Where the package index links back to: the site, and the source.
 [project.urls]
@@ -69,6 +70,9 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["spec", "tests"]
 pythonpath = ["spec", "src", "."]
+# The suite is spread over the cores, each file (and each worker of the shared matrices) on one process: `tests/conftest.py` names
+# the groups. `-n 0` is one process, for a debugger, and for `plumb board`, which traces the process it runs in.
+addopts = "-n auto --dist loadgroup"
 markers = [
     "proves(id, depth, ref): an implementation test citing the gold-spec story it proves, at a depth — e.g. @pytest.mark.proves('dev07-4-2', depth='wiring'). `ref` is optional and is the consumer's own external key (dev07-3-1); Plumb never mints or parses it.",
 ]

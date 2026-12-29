@@ -21,6 +21,10 @@ namespace ShopTests
         [InlineData(2, 2, 4)]
         public void Sum(int a, int b, int expected) => Assert.Equal(expected, Shapes.Add(a, b));
         [Fact] public void Pick() { Assert.Equal("big", Shapes.Pick(2)); Assert.Equal("small", Shapes.Pick(0)); }
+        [Fact] public async System.Threading.Tasks.Task LaterTwice() => Assert.Equal(6, await Shapes.LaterTwice(3));
+        [Fact] public async System.Threading.Tasks.Task LaterSame() { Assert.True(await Shapes.LaterSame(1, 1)); Assert.False(await Shapes.LaterSame(1, 2)); }
+        [Fact] public async System.Threading.Tasks.Task LaterName() => Assert.Equal("a!", await Shapes.LaterName("a"));
+        [Fact] public async System.Threading.Tasks.Task LaterValue() => Assert.Equal(6, await Shapes.LaterValue(3));
     }
 
     /// <summary>
@@ -41,5 +45,9 @@ namespace ShopTests
         [Fact] public void NonZeroFlipped() { Assert.True(Shapes.NonZero(0)); Assert.False(Shapes.NonZero(1)); }
         [Fact] public void NotNullFlipped() { Assert.False(Shapes.NotNull("a")); Assert.True(Shapes.NotNull(null)); }
         [Fact] public void PickFlipped() { Assert.Equal("small", Shapes.Pick(2)); Assert.Equal("big", Shapes.Pick(0)); }
+        [Fact] public async System.Threading.Tasks.Task LaterTwiceNext() => Assert.Equal(7, await Shapes.LaterTwice(3));
+        [Fact] public async System.Threading.Tasks.Task LaterSameNegated() { Assert.False(await Shapes.LaterSame(1, 1)); Assert.True(await Shapes.LaterSame(1, 2)); }
+        [Fact] public async System.Threading.Tasks.Task LaterNameNone() => Assert.Null(await Shapes.LaterName("a"));
+        [Fact] public async System.Threading.Tasks.Task LaterValueNext() => Assert.Equal(7, await Shapes.LaterValue(3));
     }
 }

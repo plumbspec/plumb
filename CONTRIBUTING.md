@@ -7,6 +7,17 @@ Thanks for helping keep requirements true to the code.
     pip install -e ".[dev]"
     pytest
 
+That is the whole suite, spread over every core (`-n auto --dist loadgroup`, set in `pyproject.toml`): about three
+minutes on four. `pytest -m "not mutation"` leaves out the tests that run a mutation pass, the most expensive kind here, and
+takes about a minute and a half; `pytest -n 0` is one process, for a debugger.
+
+**Each file is a group, and stays on one process.** The tests of one file share what they build and what they board, so
+`tests/conftest.py` names the groups: a file each, and for the files that hold one check for every worker, a worker each. A new
+file needs nothing; a new test of a kind that runs a pass is in the `mutation` category by what it is, decided in the same place.
+
+**`plumb board` is one process, whatever the options say.** It traces the process it runs in, so the board of this project is
+`plumb board -- -n 0`. CI runs that one.
+
 **The install is required.** `plumb series` is a module, mounted through the `plumb.modules` entry
 point, and entry points are read from installed distribution metadata — so a bare checkout on
 `PYTHONPATH` has no modules and the series tests fail with `invalid choice`. The same is true of

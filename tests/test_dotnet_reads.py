@@ -35,7 +35,7 @@ needs_dotnet = pytest.mark.skipif(not _runs(), reason="needs the .NET adapter an
 def said(tmp_path_factory):
     """Each test of the project and the fact the board said of it."""
     project = tmp_path_factory.mktemp("reads") / "project"
-    shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns("bin", "obj"))
+    shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns("bin", "obj", "SlowTests.cs"))
     (project / "plumb.toml").write_text(
         'adapter = "dotnet"\nentry_points = ["Shop.Calc.Over"]\nproduction = ["Shop", "Extras"]\n'
         '[dotnet]\ntests = "ShopTests/bin/Debug/net6.0/ShopTests.dll"\n')

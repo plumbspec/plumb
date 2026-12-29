@@ -130,7 +130,7 @@ def test_the_dotnet_adapter_draws_the_same_graph_over_the_same_program(tmp_path,
     spelled = {(DOTNET_SPELLING[a], DOTNET_SPELLING[b]) for a, b in in_python}
 
     project = tmp_path / "project"
-    shutil.copytree(DOTNET_FIXTURE, project, ignore=shutil.ignore_patterns("bin", "obj"))
+    shutil.copytree(DOTNET_FIXTURE, project, ignore=shutil.ignore_patterns("bin", "obj", "SlowTests.cs"))
     (project / "plumb.toml").write_text(
         'adapter = "dotnet"\nentry_points = ["Shop.Parity.HandleRequest"]\nproduction = ["Shop"]\n'
         f'[dotnet]\ntests = "ShopTests/bin/{configuration}/net6.0/ShopTests.dll"\n')

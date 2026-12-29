@@ -54,7 +54,7 @@ namespace PlumbSpec.Mutation
     {
         // IL values: a one-byte opcode as it is, a two-byte opcode as 0xFE00 | its second byte.
         internal const int Ldnull = 0x14, Ldc0 = 0x16, Ret = 0x2A, BrS = 0x2B, Br = 0x38, BrfalseS = 0x2C, BrtrueS = 0x2D,
-            Brfalse = 0x39, Brtrue = 0x3A, LeaveS = 0xDE, Leave = 0xDD, Switch = 0x45,
+            Brfalse = 0x39, Brtrue = 0x3A, LeaveS = 0xDE, Leave = 0xDD, Switch = 0x45, Call = 0x28, Callvirt = 0x6F,
             Ceq = 0xFE01, Cgt = 0xFE02, CgtUn = 0xFE03, Clt = 0xFE04, CltUn = 0xFE05;
 
         // beq bge bgt ble blt bne.un bge.un bgt.un ble.un blt.un, short then long.
@@ -127,6 +127,13 @@ namespace PlumbSpec.Mutation
                     }
                     var returned = Returned(md, def);
                     var generated = md.GetString(md.GetTypeDefinition(type).Name).StartsWith("<", StringComparison.Ordinal);
+                    // An async method's value does not leave by `ret`: the state machine's `MoveNext` is void, and what the person
+                    // returned goes to the builder's `SetResult` from the local every `return` stored it in.
+                    var said = new Result("skip", "");
+                    int asyncLocal = -1, asyncLoad = -1;
+                    var isAsync = generated && md.GetString(def.Name) == "MoveNext" &&
+                                  AsyncReturn(md, instructions, out said, out asyncLocal, out asyncLoad);
+                    if (isAsync) returned = said;
                     var member = Members.Of(md, type, def);
                     var token = MetadataTokens.GetToken(handle);
 
@@ -178,9 +185,11 @@ namespace PlumbSpec.Mutation
                         }
                         else if (returned.Kind != "void" && returned.Kind != "skip" && previous?.Op != Ldnull)
                         {
-                            var isStore = retLocal >= 0 && Stores(at, retLocal) && k + 1 < instructions.Count &&
-                                          GoesTo(instructions[k + 1], endOffset);
-                            var isRet = at.Op == Ret && !(retLocal >= 0 && ends && k == instructions.Count - 1);
+                            var isStore = isAsync
+                                ? Stores(at, asyncLocal) && k + 1 < instructions.Count && LeavesBefore(instructions[k + 1], asyncLoad)
+                                : retLocal >= 0 && Stores(at, retLocal) && k + 1 < instructions.Count &&
+                                  GoesTo(instructions[k + 1], endOffset);
+                            var isRet = !isAsync && at.Op == Ret && !(retLocal >= 0 && ends && k == instructions.Count - 1);
                             if (isStore || isRet)
                                 Add(found, Make(at, "return", isStore ? Shape.Store : Shape.Ret, null, returned.Kind,
                                                 numeric: returned.Numeric));
@@ -266,6 +275,61 @@ namespace PlumbSpec.Mutation
 
         private static bool Stores(Il.Instruction at, int local) => Local(at, 0x0A, 0x13, 0xFE0E) == local;
 
+        /// <summary>A <c>leave</c> that goes forward to somewhere at or before <paramref name="offset"/>: out of the <c>try</c> an
+        /// async method's body is in, towards the end where the result is handed to the builder.</summary>
+        private static bool LeavesBefore(Il.Instruction at, int offset)
+        {
+            if (at.Op != Leave && at.Op != LeaveS) return false;
+            var target = Target(at, at.Op == LeaveS);
+            return target > at.Offset && target <= offset;
+        }
+
+        /// <summary>
+        /// What an async method returns, read from its state machine: the value goes to <c>SetResult(value)</c> on the builder,
+        /// loaded from one local, and the builder's type says what kind of value it is (<c>AsyncTaskMethodBuilder&lt;int&gt;</c>).
+        /// A builder with no type argument carries no value, and there is nothing to change.
+        /// </summary>
+        private static bool AsyncReturn(MetadataReader md, List<Il.Instruction> instructions, out Result result, out int local,
+                                        out int loadOffset)
+        {
+            result = new Result("skip", "");
+            local = -1;
+            loadOffset = -1;
+            for (var k = 1; k < instructions.Count; k++)
+            {
+                var call = instructions[k];
+                if (call.Op != Call && call.Op != Callvirt) continue;
+                var loaded = Local(instructions[k - 1], 0x06, 0x11, 0xFE0C);
+                if (loaded < 0) continue;
+                var kind = SetResultOf(md, BitConverter.ToInt32(call.Operand, 0));
+                if (kind == null) continue;
+                result = kind.Value;
+                local = loaded;
+                loadOffset = instructions[k - 1].Offset;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>The kind of value a call to <c>SetResult</c> on a builder constructed over one type hands over, or nothing
+        /// where the call is something else.</summary>
+        private static Result? SetResultOf(MetadataReader md, int token)
+        {
+            var handle = MetadataTokens.EntityHandle(token);
+            if (handle.Kind != HandleKind.MemberReference) return null;
+            var member = md.GetMemberReference((MemberReferenceHandle)handle);
+            if (md.GetString(member.Name) != "SetResult" || member.Parent.Kind != HandleKind.TypeSpecification) return null;
+            try
+            {
+                return Classify(md.GetTypeSpecification((TypeSpecificationHandle)member.Parent)
+                                  .DecodeSignature(new BuilderOf(Kinds.Instance), null));
+            }
+            catch (BadImageFormatException)
+            {
+                return null;
+            }
+        }
+
         /// <summary>The local a load or a store names, or -1: <paramref name="short0"/> is the first of the four one-byte forms.</summary>
         private static int Local(Il.Instruction at, int short0, int shortOp, int longOp)
         {
@@ -290,6 +354,11 @@ namespace PlumbSpec.Mutation
             {
                 return new Result("skip", "");
             }
+            return Classify(type);
+        }
+
+        private static Result Classify(string type)
+        {
             return type switch
             {
                 "void" => new Result("void", ""),
@@ -298,6 +367,39 @@ namespace PlumbSpec.Mutation
                 "i4" or "i8" or "r4" or "r8" or "i" => new Result("numeric", type),
                 _ => new Result("skip", ""),
             };
+        }
+
+        /// <summary>The type a builder was constructed over, as <see cref="Kinds"/> says it: the one type argument of
+        /// <c>AsyncTaskMethodBuilder&lt;T&gt;</c>. Every other type is read as it is, and the builder itself is not a value.</summary>
+        private sealed class BuilderOf : ISignatureTypeProvider<string, object?>
+        {
+            private readonly Kinds kinds;
+
+            public BuilderOf(Kinds kinds) => this.kinds = kinds;
+
+            public string GetGenericInstantiation(string genericType, ImmutableArray<string> typeArguments) =>
+                typeArguments.Length == 1 ? typeArguments[0] : "skip";
+
+            public string GetPrimitiveType(PrimitiveTypeCode code) => kinds.GetPrimitiveType(code);
+            public string GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) =>
+                kinds.GetTypeFromDefinition(reader, handle, rawTypeKind);
+            public string GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind) =>
+                kinds.GetTypeFromReference(reader, handle, rawTypeKind);
+            public string GetTypeFromSpecification(MetadataReader reader, object? context, TypeSpecificationHandle handle,
+                                                    byte rawTypeKind) =>
+                reader.GetTypeSpecification(handle).DecodeSignature(this, context);
+            public string GetSZArrayType(string elementType) => kinds.GetSZArrayType(elementType);
+            public string GetArrayType(string elementType, ArrayShape shape) => kinds.GetArrayType(elementType, shape);
+            public string GetByReferenceType(string elementType) => kinds.GetByReferenceType(elementType);
+            public string GetPointerType(string elementType) => kinds.GetPointerType(elementType);
+            public string GetFunctionPointerType(MethodSignature<string> signature) => kinds.GetFunctionPointerType(signature);
+            public string GetGenericMethodParameter(object? genericContext, int index) =>
+                kinds.GetGenericMethodParameter(genericContext, index);
+            public string GetGenericTypeParameter(object? genericContext, int index) =>
+                kinds.GetGenericTypeParameter(genericContext, index);
+            public string GetModifiedType(string modifier, string unmodifiedType, bool isRequired) =>
+                kinds.GetModifiedType(modifier, unmodifiedType, isRequired);
+            public string GetPinnedType(string elementType) => kinds.GetPinnedType(elementType);
         }
 
         /// <summary>A type, as far as a return needs it: nothing, a truth value, a number of some width, a reference — or

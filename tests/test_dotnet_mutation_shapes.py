@@ -36,6 +36,11 @@ SHAPES = (
     ("NonZero", "comparison", None, "ShapesTests.NonZero", "Witnesses.NonZeroFlipped"),
     ("NotNull", "comparison", None, "ShapesTests.NotNull", "Witnesses.NotNullFlipped"),
     ("Pick", "comparison", None, "ShapesTests.Pick", "Witnesses.PickFlipped"),
+    # What an async method returns leaves by `SetResult` and not by `ret`: each kind of value, in a `Task` and in a `ValueTask`.
+    ("LaterTwice", "return", {"type": "next_value"}, "ShapesTests.LaterTwice", "Witnesses.LaterTwiceNext"),
+    ("LaterSame", "return", {"type": "negate_value"}, "ShapesTests.LaterSame", "Witnesses.LaterSameNegated"),
+    ("LaterName", "return", {"type": "no_value"}, "ShapesTests.LaterName", "Witnesses.LaterNameNone"),
+    ("LaterValue", "return", {"type": "next_value"}, "ShapesTests.LaterValue", "Witnesses.LaterValueNext"),
 )
 
 

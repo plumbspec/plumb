@@ -49,6 +49,8 @@ compiles them, through the engine the adapter already loads.
 - a mutant the instructions cannot express (`!` on a string, say) is named and left out of every score, and a mutant the
   runtime did not take is an error and never a survivor.
 - a debug build and a release build of the same source are both mutated; the two are different instructions.
+- what an `async` method returns is mutated as a `return` is, for `Task<T>` and `ValueTask<T>`: the value does not leave by `ret`
+  but by the builder's `SetResult`, and a method that returns no value, or only `null`, has none to change.
 
 ## Unreleased — Java mutation never writes to your source
 

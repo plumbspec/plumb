@@ -131,4 +131,4 @@ jobs:
         env:
           PLUMB_SERIES_ENDPOINT: https://support.plumbspec.org
           PLUMB_SERIES_CREDENTIAL: ${{ secrets.PLUMB_CREDENTIAL }}
-        run: python3 -m plumb.cli board --series build/plumb/series.jsonl --push
+        run: python3 -m plumb.cli board --series build/plumb/series.jsonl --push -- -n 0
