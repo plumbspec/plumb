@@ -2,6 +2,24 @@
 
 What each release gives you, and what to change to take it.
 
+## Unreleased — Java mutation never writes to your source
+
+Java mutation rewrote your source file in place, compiled it, ran the tests and put the file back, with a copy of the
+original parked beside it. A run killed part-way left your tree mutated until the next board; `git status` going red mid-run
+was how adopters noticed.
+
+**A Java mutant is now compiled from memory into a folder of its own and run from there. Your source is not opened for
+writing**, so a killed run leaves nothing to put back, and you can edit, commit or check out while it runs:
+
+- the banner after the price now says `mutation: your source is not touched`, where it said the source was rewritten in place.
+- a hang is pinned on the test that hung. One test of one story hanging against a mutant used to count as noticing it for every
+  story that shared the mutant; it is now unfinished for the story that owns the test and for no other.
+- a project with several test roots can be mutated. It was refused, because a mutant was compiled into one of them.
+
+Python mutation still edits in place, as `docs/what-to-expect.md` says.
+
+**What to change.** Nothing. Scores do not change.
+
 ## Unreleased — a Python mutant that does not compile is left out and not counted killed
 
 Mutation of Python code wrote a mutant, ran the tests, and counted every test that failed as having noticed it. A mutant

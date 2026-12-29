@@ -9,6 +9,9 @@ what a check may ask of one.
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -110,4 +113,84 @@ def _python_command(folder: Path) -> tuple:
     return (sys.executable, "-m", "plumb.adapters.python.mutationworker", str(folder / "project" / "shop"))
 
 
-WORKERS = (Worker("fake", _command, _fake), Worker("python", _python_command, _python))
+# ---- Java's own worker, over a real project, compiled and run by a real JVM ----------------------------------------------------
+
+JAVA = HERE.parent / "adapters" / "java"
+_JAVA_ADAPTER = JAVA / "adapter" / "target" / "classes"
+_JAVA_SOURCES = {
+    "src/main/java/shop/Calc.java": ("package shop;\n\npublic class Calc {\n    public static boolean over(int n) {\n"
+                                     "        if (n > 5) {\n            return true;\n        }\n        return false;\n    }\n}\n"),
+    "src/main/java/shop/Rules.java": ("package shop;\n\npublic class Rules {\n    public static String allowed(String user) {\n"
+                                      "        if (user.isEmpty()) {\n            return user;\n        }\n        return null;\n    }\n}\n"),
+    "src/test/java/shop/CalcTest.java": ("package shop;\n\nimport static org.junit.jupiter.api.Assertions.*;\n"
+                                         "import org.junit.jupiter.api.Test;\n\nclass CalcTest {\n"
+                                         "    @Test void overFive() { assertFalse(Calc.over(5)); }\n"
+                                         "    @Test void overSix() { assertTrue(Calc.over(6)); }\n"
+                                         "    @Test void name() { assertEquals(\"shop.Calc\", Calc.class.getName()); }\n}\n"),
+    "src/test/java/shop/RulesTest.java": ("package shop;\n\nimport static org.junit.jupiter.api.Assertions.*;\n"
+                                          "import org.junit.jupiter.api.Test;\n\nclass RulesTest {\n"
+                                          "    @Test void allowed() { assertEquals(\"\", Rules.allowed(\"\")); }\n}\n"),
+    "src/test/java/shop/SlowTest.java": ("package shop;\n\nimport org.junit.jupiter.api.Test;\n\nclass SlowTest {\n"
+                                         "    @Test void forever() throws Exception { Thread.sleep(60000); }\n}\n"),
+}
+
+
+def _junit(cls: str, method: str) -> str:
+    return f"[engine:junit-jupiter]/[class:shop.{cls}]/[method:{method}()]"
+
+
+_JAVA_SITES = (
+    {"kind": "branch", "member": "shop.Calc#over", "file": "src/main/java/shop/Calc.java", "line": 5, "position": 0},
+    {"kind": "comparison", "member": "shop.Calc#over", "file": "src/main/java/shop/Calc.java", "line": 5, "position": 1,
+     "relation": ">"},
+    {"kind": "return", "member": "shop.Calc#over", "file": "src/main/java/shop/Calc.java", "line": 6, "position": 2,
+     "returned": "boolean"},
+    {"kind": "return", "member": "shop.Calc#over", "file": "src/main/java/shop/Calc.java", "line": 8, "position": 3,
+     "returned": "boolean"},
+    {"kind": "branch", "member": "shop.Rules#allowed", "file": "src/main/java/shop/Rules.java", "line": 5, "position": 0},
+    {"kind": "return", "member": "shop.Rules#allowed", "file": "src/main/java/shop/Rules.java", "line": 6, "position": 1,
+     "returned": "other"},
+)
+_JAVA_FLIP = {"id": "flip-comparison:src/main/java/shop/Calc.java:5:1", "operator": "flip-comparison", "site": _JAVA_SITES[1],
+              "instruction": {"type": "replace_relation", "to": "<="}}
+#: ``!`` on a ``String``: a mutant the compiler refuses.
+_JAVA_UNBUILDABLE = {"id": "swap-return:src/main/java/shop/Rules.java:6:1", "operator": "swap-return", "site": _JAVA_SITES[5],
+                     "instruction": {"type": "negate_value"}}
+
+
+def _third_party() -> list:
+    listed = JAVA / "build" / "third-party-classpath.txt"
+    return listed.read_text().strip().split(os.pathsep) if listed.is_file() else []
+
+
+def _java(folder: Path) -> Fixture:
+    import pytest
+
+    javac = shutil.which("javac")
+    if javac is None or not _JAVA_ADAPTER.is_dir() or not _third_party():
+        pytest.skip("the Java worker needs a JDK and `mvn -f adapters/java/pom.xml package` to have run")
+    root = folder / "project"
+    for name, text in _JAVA_SOURCES.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    libraries = os.pathsep.join(_third_party())
+    for sources, out, ahead in (("main", "classes", ""), ("test", "test-classes", str(root / "target" / "classes"))):
+        files = sorted((root / "src" / sources).rglob("*.java"))
+        built = subprocess.run([javac, "-nowarn", "-d", str(root / "target" / out), "-cp", os.pathsep.join(filter(None, [ahead, libraries])),
+                                *map(str, files)], capture_output=True, text=True)
+        assert built.returncode == 0, built.stderr
+    return Fixture(root=root, watch=("src/main/java/shop/Calc.java", "src/main/java/shop/Rules.java"),
+                   scope=("shop.Calc#over", "shop.Rules#allowed"), sites=_JAVA_SITES, mutation=_JAVA_FLIP,
+                   unbuildable=_JAVA_UNBUILDABLE, notices=(_junit("CalcTest", "overFive"), _junit("CalcTest", "overSix")),
+                   passes=(_junit("CalcTest", "name"), _junit("RulesTest", "allowed")), slow=_junit("SlowTest", "forever"),
+                   bound_ms=15000)
+
+
+def _java_command(folder: Path) -> tuple:
+    root = folder / "project"
+    classpath = os.pathsep.join([str(root / "target" / "test-classes"), str(root / "target" / "classes"), *_third_party()])
+    return (shutil.which("java") or "java", "-cp", os.pathsep.join([str(_JAVA_ADAPTER), *_third_party()]),
+            "org.plumbspec.MutationWorker", str(root / "src" / "main" / "java"), classpath)
+
+
+WORKERS = (Worker("fake", _command, _fake), Worker("python", _python_command, _python), Worker("java", _java_command, _java))

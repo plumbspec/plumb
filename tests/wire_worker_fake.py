@@ -171,9 +171,14 @@ class Worker:
     def _mutant_prepare(self, params: dict, id) -> dict:
         mutation = _need(params, "mutation", dict)
         site, instruction = _need(mutation, "site", dict), _need(mutation, "instruction", dict)
+        if not isinstance(mutation.get("operator"), str) or not mutation["operator"]:
+            raise Refused(INVALID_PARAMS, "a mutation names its operator")
         if instruction.get("type") not in INSTRUCTIONS:
             raise Refused(INVALID_PARAMS, f"no instruction {instruction.get('type')!r}")
         path = self._inside(site.get("file"))
+        if not any(all(site.get(key) == known.get(key) for key in ("kind", "member", "file", "line", "position"))
+                   for known in self._scenario["sites"]):
+            raise Refused(INVALID_PARAMS, "the site is not in the project as it stands")
         if mutation.get("id") in self._scenario.get("unbuildable", []):
             return {"built": False, "reason": "the scenario says this one does not build"}
         self._count += 1

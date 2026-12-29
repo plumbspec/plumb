@@ -293,14 +293,34 @@ def mutated_board():
 @needs_jvm
 @pytest.mark.proves("dev07-2-2", depth="component")
 def test_the_java_price_is_followed_by_what_the_run_does_to_the_working_tree(mutated):
-    """The same warning the Python adapter gives, from the adapter that has the larger window.
+    """The same question the Python adapter answers, answered the other way: Java never writes to the source.
 
-    A Java mutation run recompiles the file it rewrites, so it is the slower of the two and the one
-    a person is most likely to start and leave. `git status` going red was how an adopter noticed.
+    A mutant is compiled from memory into a folder of the worker's own, so the person is told nothing is touched, and it is
+    true: the sample's source reads the same after the run as before it.
     """
-    assert "rewritten in place" in mutated["out"], "the run changes the source and does not say so"
-    banner = next(line for line in mutated["out"].splitlines() if "rewritten in place" in line)
-    assert "commit" in banner and "check out" in banner and "Ctrl-C" in banner
+    banner = next(line for line in mutated["out"].splitlines() if line.startswith("mutation: your source"))
+    assert "not touched" in banner
+    assert "rewritten" not in mutated["out"], "a run that writes nothing must not say it rewrites the source"
+    price = next(line for line in mutated["out"].splitlines() if "mutants over" in line)
+    assert price.index("mutants over") < mutated["out"].index(banner), "the price comes first (`dev07-2-2-ur4`)"
+    assert subprocess.run(["git", "status", "--porcelain", "--", str(JAVA / "sample" / "App.java")],
+                          capture_output=True, text=True, cwd=REPO).stdout == ""
+
+
+@needs_jvm
+@pytest.mark.proves("dev07-2-3", depth="wiring")
+def test_a_java_board_scores_each_story_through_the_worker_the_core_speaks_to(mutated):
+    """The Java pass is the core's session over Java's worker, and what it scores is what the in-place pass scored.
+
+    The sample's four mutated stories are pinned to the numbers that pass gave on the same project, so moving the pass onto
+    the wire changed how it is run and nothing about what it finds. The mutant the project cannot build is named and left out
+    of every total rather than counted, whichever story scopes it.
+    """
+    scored = {sid: (s["mutation"]["killed"], s["mutation"]["killed"] + s["mutation"]["survived"])
+              for sid, s in mutated["stories"].items() if s.get("mutation")}
+    assert scored == {"APP-1": (4, 12), "APP-2": (4, 12), "APP-5": (0, 12), "APP-6": (4, 12)}
+    assert "skipped (would not compile): swap-return @ App#ready:48" in mutated["out"]
+    assert "1 mutant would not compile and is not counted in any story's total" in mutated["out"]
 
 
 def _mutants_of(tmp_path, name, source, scope):
@@ -413,11 +433,12 @@ def test_a_pattern_guard_is_mutated_by_never_matching_and_the_mutant_builds(tmp_
 @pytest.mark.skipif(os.name == "nt", reason="reads the process table with `ps`")
 @pytest.mark.proves("dev07-1-3", depth="component")
 def test_an_interrupted_java_mutation_pass_does_not_orphan_what_it_started(tmp_path):
-    """The mutation runner starts a compile and a JVM for every mutant, one level below it, and
-    stopping only the runner left the one in flight to init (`dev07-1-3-ur12`).
+    """The mutation worker starts a JVM for every mutant it runs, one level below it, and stopping only the launcher
+    could leave the one in flight to init (`dev07-1-3-ur12`).
 
     The in-flight process is frozen so it cannot finish by itself before it is looked for, and the
-    launcher alone is signalled: a terminal's Ctrl-C reaches the whole group and hides this.
+    launcher alone is signalled: a terminal's Ctrl-C reaches the whole group and hides this. The source is never
+    written to, so what was put back is what was never taken: it reads the same throughout.
     """
     import signal
     import threading
@@ -427,7 +448,9 @@ def test_an_interrupted_java_mutation_pass_does_not_orphan_what_it_started(tmp_p
 
     def table():
         rows = {}
-        for line in subprocess.run(["ps", "-eo", "pid=,ppid=,args="], capture_output=True,
+        # `-ww`: a classpath is long, and the name this looks for is at the end of the command line, past
+        # where `ps` cuts it whenever `COLUMNS` is set.
+        for line in subprocess.run(["ps", "-ww", "-eo", "pid=,ppid=,args="], capture_output=True,
                                    text=True).stdout.splitlines():
             parts = line.split(None, 2)
             if len(parts) == 3:
@@ -449,7 +472,8 @@ def test_an_interrupted_java_mutation_pass_does_not_orphan_what_it_started(tmp_p
         cwd=REPO, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         start_new_session=True,
         env={**os.environ, "PYTHONPATH": str(REPO / "src"), "XDG_CACHE_HOME": str(tmp_path)})
-    threading.Thread(target=lambda: list(run.stderr), daemon=True).start()
+    said: list[str] = []
+    threading.Thread(target=lambda: said.extend(run.stderr), daemon=True).start()
     started: dict[int, str] = {}
     try:
         deadline = time.time() + 240
@@ -457,14 +481,15 @@ def test_an_interrupted_java_mutation_pass_does_not_orphan_what_it_started(tmp_p
             now = under(run.pid)
             rows = table()
             deeper = [pid for pid in now if rows.get(pid, (0,))[0] in now
-                      and ("javac" in now[pid] or "java " in now[pid])]
-            if deeper and source.read_bytes() != before:
+                      and "MutantRun" in now[pid]]
+            if deeper:
                 started = now
                 for pid in deeper:
                     os.kill(pid, signal.SIGSTOP)
                 break
             time.sleep(0.05)
-        assert len(started) >= 2, "the premise: a mutant's own process was running under the runner"
+        assert len(started) >= 2, ("the premise: a mutant's own process was running under the worker, under the launcher\n"
+                                   + "".join(said)[-1500:])
 
         time.sleep(0.3)
         os.kill(run.pid, signal.SIGINT)
@@ -475,7 +500,7 @@ def test_an_interrupted_java_mutation_pass_does_not_orphan_what_it_started(tmp_p
 
         assert not survivors, ("interrupted, and these were left running: "
                                + "; ".join(f"{p} {a[:60]}" for p, a in survivors.items()))
-        assert source.read_bytes() == before, "and the sample's source has to be back as well"
+        assert source.read_bytes() == before, "and the sample's source was never touched"
     finally:
         for pid in started:
             try:
@@ -1186,8 +1211,12 @@ def test_a_surface_that_names_a_class_and_matched_none_says_what_a_name_matches(
 @pytest.mark.parametrize("charset", ["UTF-8", "ISO-8859-1", "US-ASCII"])
 @pytest.mark.parametrize("encoding_of_the_source", ["utf-8", "latin-1"])
 @pytest.mark.proves("dev07-2-3", depth="component")
-def test_a_parked_original_comes_back_byte_for_byte(tmp_path, charset, encoding_of_the_source):
+def test_a_rescue_file_left_by_an_earlier_run_is_restored_byte_for_byte(tmp_path, charset, encoding_of_the_source):
     """Recovery after a killed run rewrote the adopter's source with the wrong characters.
+
+    Nothing in Java parks an original any more (a mutant is compiled from memory, and the source is never written to), but a run
+    of an earlier release, or of the Python adapter, leaves the same file, and putting it back is still this adapter's to do.
+    The file is written here the way they wrote it: the path, a newline, and the file's own bytes.
 
     The original was parked through `new String(bytes)`, which decodes with the machine's default
     charset, and read back as UTF-8. Under a default that is not UTF-8 — a POSIX locale on a CI
@@ -1209,7 +1238,11 @@ def test_a_parked_original_comes_back_byte_for_byte(tmp_path, charset, encoding_
         "  public static void main(String[] a) throws Exception {\n"
         "    Path src = Paths.get(a[0]);\n"
         "    byte[] original = Files.readAllBytes(src);\n"
-        "    Rescue.park(src.getParent(), src, original);\n"
+        "    byte[] header = (src.toAbsolutePath() + \"\\n\").getBytes(\"UTF-8\");\n"
+        "    byte[] held = new byte[header.length + original.length];\n"
+        "    System.arraycopy(header, 0, held, 0, header.length);\n"
+        "    System.arraycopy(original, 0, held, header.length, original.length);\n"
+        "    Files.write(src.getParent().resolve(Rescue.PARKED), held);\n"
         "    Files.write(src, \"mutant\".getBytes(\"UTF-8\"));\n"
         "    Rescue.restore(src.getParent());\n"
         "    System.out.println(java.util.Arrays.equals(Files.readAllBytes(src), original));\n"

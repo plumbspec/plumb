@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Callable
 
 from plumb import family, launch, runfile, runs
+from plumb.adapters.java import mutation as java_mutation
 from plumb.adapters.python.mutation import RECOVERED, restore
 from plumb.config import Config, InvalidConfig
 from plumb.core.manifest import Manifest
@@ -214,28 +215,10 @@ def _java(config: Config, *, mutation: bool, report: Callable[[str], None] | Non
                 "installation.\n\nThe scope chapter 4 mutates is collected by probes the agent "
                 "weaves into the production surface; nothing else knows which methods a test "
                 "drove.")
-        # `Mutate` compiles a mutant with `javac -d <classes>`, so it needs one writable output
-        # directory and cannot be handed several. Refused by name rather than silently writing one
-        # module's mutants into another's build output.
-        if len(roots) > 1:
-            raise InvalidConfig(
-                "plumb.toml: mutation needs a single `tests` root, because a mutant is compiled "
-                f"into it — this project names {len(roots)}. Run the board without --mutation, or "
-                "name one root while mutating")
-        # THE LONG PHASE, and so the one that most needs to say where it is (`dev07-1-3`). It writes
-        # the same `<done> <total> <millis>` the suite phase does, into the same file, so the
-        # launcher reads one contract rather than learning a second — and cleared first, or the
-        # heartbeat spends its first tick counting down the suite's finished 1937-of-1937.
-        progress.unlink(missing_ok=True)
-        _run(java, ["-cp", _compiling_classpath(java, classpath), "org.plumbspec.Mutate",
-                    str((config.root / (config.sources[0] if config.sources else ".")).resolve()),
-                    str(tests_root), classpath, str(work)],
-             cwd=config.root, say=say, what="mutation", stream=True, progress=progress,
-             restore_in=work,
-             # THE UNIT IS THE PHASE'S OWN. This counter reported `2/252 tests` for a phase that
-             # runs no tests of its own — it compiles and runs mutants — and a progress line whose
-             # noun is wrong is a progress line the reader has to decode.
-             unit="mutants")
+        # The worker compiles each mutant from memory into a folder of its own, so there is no output directory to be
+        # one of: a project with several test roots is mutated the same as one with a single root.
+        sources = os.pathsep.join(str((config.root / each).resolve()) for each in (config.sources or (".",)))
+        worker = (java, "-cp", _compiling_classpath(java, classpath), "org.plumbspec.MutationWorker", sources, classpath)
 
     if not manifest_path.is_file():
         log = (work / "run.out").read_text() if (work / "run.out").is_file() else ""
@@ -259,7 +242,18 @@ def _java(config: Config, *, mutation: bool, report: Callable[[str], None] | Non
     # grounding is `not-checked` otherwise tells a project that already declared its entry points
     # to declare them — `dev07-1-4`'s objection exactly: the reader's next move differs, so the two
     # reasons cannot share one sentence (`dev07-1-3`).
-    return Manifest.read(manifest_path), observation_failed
+    manifest = Manifest.read(manifest_path)
+    if mutation:
+        # THE LONG PHASE, and so the one that most needs to say it is alive (`dev07-1-3`): a pass over a large project runs
+        # for hours, and a mutant that takes the minute to build is indistinguishable from a worker that has stopped.
+        stop, watcher = launch._heartbeat("mutation", say, None, "mutants")
+        try:
+            manifest = java_mutation.fill(manifest, work, worker, config.root, say,
+                                         probe=(java, "-ea", "-cp", classpath, "org.plumbspec.MutantRun"))
+        finally:
+            stop.set()
+            watcher.join(timeout=1)
+    return manifest, observation_failed
 
 
 def _classpath(config: Config) -> str:

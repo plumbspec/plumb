@@ -65,28 +65,108 @@ public final class Mutants {
             new java.util.HashSet<String>(java.util.Arrays.asList(
                     "int", "long", "short", "byte", "char", "float", "double"));
 
-    /** One replacement: source[from,to) becomes text. */
-    private static final class Site {
-        private final String operator, where, text;
-        private final long line;
-        private final int from, to;
-        /** The text already carries its own reach probe, because wrapping it would change what it
-         *  means (a pattern binding does not survive being an argument). */
-        private final boolean probed;
+    /**
+     * One place a mutation can be made, described and not yet made (`dev07-2-3`).
+     *
+     * <p>What the wire calls a site: its {@code kind}, where it is, and just enough about it that an instruction can be
+     * chosen and rendered without reading the tree again. {@code position} is the site's place among <em>every</em> site
+     * of its file, in the order the tree is walked, so it belongs to the file and not to whatever scope was asked about.
+     */
+    static final class Found {
+        static final String COMPARISON = "comparison", BRANCH = "branch", RETURN = "return";
 
-        Site(String operator, String where, long line, int from, int to, String text,
-             boolean probed) {
-            this.operator = operator; this.where = where; this.line = line;
-            this.from = from; this.to = to; this.text = text; this.probed = probed;
+        final String kind, member, relation, returned, returnType;
+        final boolean binds;
+        final long line;
+        final int position, from, to, at;
+
+        Found(String kind, String member, String relation, String returned, String returnType, boolean binds,
+              long line, int position, int from, int to, int at) {
+            this.kind = kind; this.member = member; this.relation = relation; this.returned = returned;
+            this.returnType = returnType; this.binds = binds; this.line = line; this.position = position;
+            this.from = from; this.to = to; this.at = at;
         }
 
-        String operator() { return operator; }
-        String where() { return where; }
-        long line() { return line; }
-        int from() { return from; }
-        int to() { return to; }
-        String text() { return text; }
-        boolean probed() { return probed; }
+        String operator() {
+            return kind.equals(COMPARISON) ? FLIP_COMPARISON : kind.equals(BRANCH) ? NEGATE_BRANCH : SWAP_RETURN;
+        }
+    }
+
+    /** What to do at a site, in the words of the wire. */
+    static final class Instruction {
+        final String type, to;
+
+        Instruction(String type, String to) { this.type = type; this.to = to; }
+    }
+
+    /** The mutated text of a span, and whether it already carries its own reach probe. */
+    private static final class Rendered {
+        final String text;
+        final boolean probed;
+
+        Rendered(String text, boolean probed) { this.text = text; this.probed = probed; }
+    }
+
+    /** A site that does not take the instruction it was given. */
+    static final class Unfit extends Exception {
+        Unfit(String why) { super(why); }
+    }
+
+    /** The instruction a site gets when nothing else is asked: what the three operators have always done. */
+    static Instruction usual(Found site) {
+        if (site.kind.equals(Found.COMPARISON)) {
+            for (String[] pair : COMPARISONS.values()) if (pair[0].equals(site.relation)) return new Instruction("replace_relation", pair[1]);
+            return new Instruction("replace_relation", site.relation);
+        }
+        if (site.kind.equals(Found.BRANCH)) return new Instruction(site.binds ? "never_match" : "negate_condition", null);
+        return new Instruction(site.returned.equals("boolean") ? "negate_value"
+                : site.returned.equals("numeric") ? "next_value" : "no_value", null);
+    }
+
+    /** Every instruction this adapter can render. {@code some_value} is not one: Java has no bare {@code return} to give one to. */
+    static final List<String> INSTRUCTIONS = java.util.Arrays.asList(
+            "replace_relation", "negate_condition", "never_match", "negate_value", "next_value", "no_value");
+
+    /** The file with the site's span replaced as the instruction says, or why this site cannot take it. */
+    static String render(String source, Found site, Instruction instruction) throws Unfit {
+        Rendered made = rendered(source, site, instruction);
+        return source.substring(0, site.from) + (made.probed ? made.text : reached(made.text)) + source.substring(site.to);
+    }
+
+    private static Rendered rendered(String source, Found site, Instruction instruction) throws Unfit {
+        String written = source.substring(site.from, site.to);
+        switch (instruction.type) {
+            case "replace_relation": {
+                if (!site.kind.equals(Found.COMPARISON)) throw new Unfit("replace_relation changes a comparison");
+                boolean known = false;
+                for (String[] pair : COMPARISONS.values()) known |= pair[0].equals(instruction.to);
+                if (!known) throw new Unfit("Java has no relation " + instruction.to);
+                return new Rendered(source.substring(site.from, site.at) + instruction.to
+                        + source.substring(site.at + site.relation.length(), site.to), false);
+            }
+            case "negate_condition":
+                if (!site.kind.equals(Found.BRANCH)) throw new Unfit("negate_condition changes a branch");
+                return new Rendered("!(" + written + ")", false);
+            case "never_match":
+                // The guard that never matches rather than its negation (`dev07-2-3-sr09`): a conjunct that is always false
+                // keeps every binding the condition introduces in scope where it was. The probe is a conjunct of its own,
+                // in front, because a binding does not pass through an argument.
+                if (!site.kind.equals(Found.BRANCH)) throw new Unfit("never_match changes a branch");
+                return new Rendered("org.plumbspec.PlumbFlag.hit(true) && (" + written + ") && false", true);
+            case "negate_value":
+                if (!site.kind.equals(Found.RETURN)) throw new Unfit("negate_value changes a returned value");
+                return new Rendered("!(" + written + ")", false);
+            case "next_value":
+                if (!site.kind.equals(Found.RETURN)) throw new Unfit("next_value changes a returned value");
+                // The cast matters for the narrow types: `char + 1` is an `int`, and a mutant that does not compile has
+                // told you nothing about the test.
+                return new Rendered("(" + site.returnType + ")((" + written + ") + 1)", false);
+            case "no_value":
+                if (!site.kind.equals(Found.RETURN)) throw new Unfit("no_value changes a returned value");
+                return new Rendered("null", false);
+            default:
+                throw new Unfit("no instruction " + instruction.type);
+        }
     }
 
     private Mutants() { }
@@ -100,13 +180,14 @@ public final class Mutants {
      */
     public static List<Mutant> of(Path file, Set<String> scope) throws IOException {
         String source = Text.read(file);
-        List<Site> sites = sites(file, source, scope);
-        List<Mutant> found = new ArrayList<>(sites.size());
-        for (Site site : sites) {
-            found.add(new Mutant(site.operator(), site.where(), site.line(),
-                    source.substring(0, site.from())
-                            + (site.probed() ? site.text() : reached(site.text()))
-                            + source.substring(site.to())));
+        List<Mutant> found = new ArrayList<>();
+        for (Found site : describe(file, source)) {
+            if (!scope.contains(site.member)) continue;
+            try {
+                found.add(new Mutant(site.operator(), site.member, site.line, render(source, site, usual(site))));
+            } catch (Unfit never) {
+                throw new IllegalStateException("a site is given the instruction it would usually get", never);
+            }
         }
         return found;
     }
@@ -131,18 +212,20 @@ public final class Mutants {
     /** How many mutants {@link #of} would yield, without building any of their sources —
      *  a cost estimate that costs as much as the run is not an estimate (`dev07-2-2`). */
     public static int count(Path file, Set<String> scope) throws IOException {
-        return sites(file, Text.read(file), scope).size();
+        int counted = 0;
+        for (Found site : describe(file, Text.read(file))) if (scope.contains(site.member)) counted++;
+        return counted;
     }
 
-    private static List<Site> sites(Path file, String source, Set<String> scope) throws IOException {
+    /** Every site of the file, in the order the tree is walked, each numbered by its place in that order. */
+    static List<Found> describe(Path file, String source) throws IOException {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         try (StandardJavaFileManager files = compiler.getStandardFileManager(null, null, null)) {
             JavacTask task = (JavacTask) compiler.getTask(
                     null, files, diagnostic -> { }, java.util.Collections.emptyList(), null,
                     files.getJavaFileObjects(file.toFile()));
             CompilationUnitTree unit = task.parse().iterator().next();
-            Collector collector = new Collector(
-                    unit, Trees.instance(task).getSourcePositions(), source, scope);
+            Collector collector = new Collector(unit, Trees.instance(task).getSourcePositions(), source);
             collector.scan(unit, null);
             return collector.found;
         }
@@ -154,18 +237,15 @@ public final class Mutants {
         private final CompilationUnitTree unit;
         private final SourcePositions positions;
         private final String source;
-        private final Set<String> scope;
-        private final List<Site> found = new ArrayList<>();
+        private final List<Found> found = new ArrayList<>();
         private final Deque<String> classes = new ArrayDeque<>();
         private String method;
         private String returns;
 
-        Collector(CompilationUnitTree unit, SourcePositions positions, String source,
-                  Set<String> scope) {
+        Collector(CompilationUnitTree unit, SourcePositions positions, String source) {
             this.unit = unit;
             this.positions = positions;
             this.source = source;
-            this.scope = scope;
         }
 
         @Override
@@ -189,22 +269,22 @@ public final class Mutants {
             method = node.getName().toString();
             returns = node.getReturnType() == null ? null : node.getReturnType().toString();
             try {
-                return inScope() ? super.visitMethod(node, ignored) : null;
+                return super.visitMethod(node, ignored);
             } finally {
                 method = outer;
                 returns = outerReturns;
             }
         }
 
-        private boolean inScope() {
-            return method != null && !classes.isEmpty()
-                    && scope.contains(Name.of(classes.peek(), method));
+        /** Inside a method: a field initialiser has no member to be named by, and so nothing to be scoped by. */
+        private boolean inMethod() {
+            return method != null && !classes.isEmpty();
         }
 
         @Override
         public Void visitBinary(BinaryTree node, Void ignored) {
             String[] pair = COMPARISONS.get(node.getKind());
-            if (pair != null && inScope()) {
+            if (pair != null && inMethod()) {
                 // The operator token is whatever sits between the two operands. Searching that gap
                 // for the operator we already know is there cannot collide with anything else.
                 int leftEnd = (int) positions.getEndPosition(unit, node.getLeftOperand());
@@ -212,54 +292,36 @@ public final class Mutants {
                 int at = source.indexOf(pair[0], leftEnd);
                 int from = (int) positions.getStartPosition(unit, node);
                 int to = (int) positions.getEndPosition(unit, node);
-                if (at >= 0 && at < rightStart && from >= 0 && to > from && at >= from) {
-                    // THE WHOLE COMPARISON, not the operator token alone. The token is what
-                    // changes, but the probe that says whether this mutant was ever reached has to
-                    // wrap an expression, and `>=` is not one. Rebuilt around the new operator so
-                    // the recorded text is still exactly the mutated source.
-                    add(FLIP_COMPARISON, from, to,
-                            source.substring(from, at) + pair[1]
-                                    + source.substring(at + pair[0].length(), to));
-                }
+                // THE WHOLE COMPARISON, not the operator token alone: the probe that says whether this mutant was ever
+                // reached has to wrap an expression, and `>=` is not one.
+                if (at >= 0 && at < rightStart && from >= 0 && to > from && at >= from)
+                    add(Found.COMPARISON, pair[0], null, null, false, from, to, at);
             }
             return super.visitBinary(node, ignored);
         }
 
         @Override
         public Void visitIf(IfTree node, Void ignored) {
-            negate(node.getCondition());
+            branch(node.getCondition());
             return super.visitIf(node, ignored);
         }
 
         @Override
         public Void visitWhileLoop(WhileLoopTree node, Void ignored) {
-            negate(node.getCondition());
+            branch(node.getCondition());
             return super.visitWhileLoop(node, ignored);
         }
 
-        /** Wrap the condition's *inner* expression: `if` keeps its own parentheses, so negating
-         *  the parenthesized tree itself would produce `if !(x)` and fail to compile. */
-        private void negate(ExpressionTree condition) {
-            if (!inScope()) return;
+        /** The condition's *inner* expression: `if` keeps its own parentheses, so negating the parenthesized tree itself
+         *  would produce `if !(x)` and fail to compile. */
+        private void branch(ExpressionTree condition) {
+            if (!inMethod()) return;
             ExpressionTree inner = condition instanceof ParenthesizedTree
                     ? ((ParenthesizedTree) condition).getExpression() : condition;
             int from = (int) positions.getStartPosition(unit, inner);
             int to = (int) positions.getEndPosition(unit, inner);
             if (from < 0 || to <= from) return;
-            String written = source.substring(from, to);
-            if (bindsWhenTrue(inner)) {
-                // **The guard that never matches, not its negation** (`dev07-2-3-sr09`). Negating
-                // `e instanceof Fill f` takes `f` out of scope in the body, so the mutant would not
-                // build and the dispatch of an event-driven class went untested. A conjunct that is
-                // always false keeps every binding the condition introduces in scope where it was,
-                // and loses the body the way a negation loses a condition. The reach probe is a
-                // conjunct of its own, in front: wrapping the condition in a call would be the
-                // same fault, because a binding does not pass through an argument.
-                add(NEGATE_BRANCH, from, to, "org.plumbspec.PlumbFlag.hit(true) && ("
-                        + written + ") && false", true);
-            } else {
-                add(NEGATE_BRANCH, from, to, "!(" + written + ")", false);
-            }
+            add(Found.BRANCH, null, null, null, bindsWhenTrue(inner), from, to, -1);
         }
 
         /** Whether this condition introduces a pattern binding in the branch taken when it is
@@ -286,56 +348,27 @@ public final class Mutants {
 
         @Override
         public Void visitReturn(ReturnTree node, Void ignored) {
-            if (node.getExpression() != null && inScope()) {
+            if (node.getExpression() != null && inMethod()) {
                 int from = (int) positions.getStartPosition(unit, node.getExpression());
                 int to = (int) positions.getEndPosition(unit, node.getExpression());
-                if (from >= 0 && to > from) add(SWAP_RETURN, from, to, swapped(source.substring(from, to)));
+                if (from >= 0 && to > from) {
+                    // A different value of the same type, read off the method's *declared* return type. Syntactic on
+                    // purpose: it needs no attribution pass and works on a file that does not currently compile.
+                    String kind = "boolean".equals(returns) ? "boolean" : NUMERIC.contains(returns) ? "numeric" : "other";
+                    // **An identity mutant is worse than a missing one.** `null` for `null` compiles, runs, and no test
+                    // can notice it, so it would be a survivor forever, capping the story's ratio however strong the
+                    // tests get. Not a site at all: found by an adopter chasing survivors by name, with a `diff`.
+                    if (!(kind.equals("other") && source.substring(from, to).equals("null")))
+                        add(Found.RETURN, null, kind, returns, false, from, to, -1);
+                }
             }
             return super.visitReturn(node, ignored);
         }
 
-        /**
-         * A different value of the same type, read off the method's *declared* return type.
-         *
-         * Syntactic on purpose: the declared type is right there in the tree, so this needs no
-         * attribution pass and works on a file that does not currently compile against its
-         * dependencies. Java's typing is what forces the question at all — Python can return
-         * `None` from anything, and here that would not compile, which is a mutant that proves
-         * nothing about the test.
-         */
-        private String swapped(String expression) {
-            if ("boolean".equals(returns)) return "!(" + expression + ")";
-            // The cast matters for the narrow types: `char + 1` is an `int`, and a mutant that
-            // fails to compile has told you nothing about the test.
-            if (NUMERIC.contains(returns)) return "(" + returns + ")((" + expression + ") + 1)";
-            return "null";
-        }
-
-        /**
-         * Record a site, unless the mutation would change nothing.
-         *
-         * <p><b>An identity mutant is worse than a missing one.</b> `swap-return` on `return null;`
-         * replaces `null` with `null` — the mutated source is byte-identical, it compiles, it runs,
-         * and no test can possibly notice it. So it is counted as a survivor forever, capping the
-         * story's ratio below 100% however strong the tests get, and sending the reader to hunt for
-         * an assertion that cannot exist. Found by an adopter chasing survivors by name, with a
-         * `diff` on two of them.
-         *
-         * <p>Checked as *output equals input*, rather than by special-casing `return null`. That is
-         * the property that makes a mutant unkillable, and any operator can have it — the narrow
-         * fix would leave the next one to be discovered the same expensive way.
-         */
-        private void add(String operator, int from, int to, String text) {
-            add(operator, from, to, text, false);
-        }
-
-        private void add(String operator, int from, int to, String text, boolean probed) {
-            // On the RAW mutation, before the reach probe is wrapped around it: every wrapped text
-            // differs from its original, so checking the emitted form would make this test pass
-            // always and let identity mutants back in.
-            if (text.equals(source.substring(from, to))) return;
-            found.add(new Site(operator, Name.of(classes.peek(), method),
-                    unit.getLineMap().getLineNumber(from), from, to, text, probed));
+        private void add(String kind, String relation, String returned, String returnType, boolean binds,
+                         int from, int to, int at) {
+            found.add(new Found(kind, Name.of(classes.peek(), method), relation, returned, returnType, binds,
+                    unit.getLineMap().getLineNumber(from), found.size(), from, to, at));
         }
     }
 }

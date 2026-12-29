@@ -53,6 +53,8 @@ from pathlib import Path
 from typing import Callable
 
 PROTOCOL = 1
+#: Every instruction the wire has a word for. A worker declares the ones it can render, and is refused the rest.
+INSTRUCTIONS = ("replace_relation", "negate_condition", "never_match", "negate_value", "next_value", "no_value", "some_value")
 PARSE_ERROR, INVALID_REQUEST, NO_SUCH_METHOD, INVALID_PARAMS = -32700, -32600, -32601, -32602
 NOT_INITIALIZED, CANCELLED = -32002, -32800
 

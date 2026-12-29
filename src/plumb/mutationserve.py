@@ -99,6 +99,7 @@ class Server:
         self._mutants: dict = {}                # handle -> (mutation, mutant)
         self._applied: str | None = None
         self._issued = 0
+        self._running: str | None = None        # the request being served, as JSON, so a lease that runs out can stop it
 
     # ---- the two threads --------------------------------------------------------------------------------------------
 
@@ -109,7 +110,13 @@ class Server:
             if self._finished.is_set():
                 break
         else:
-            self._work.put(None)                # the input closed: a lease that has run out
+            # The input closed: a lease that has run out. What is running is stopped, because nobody is left to read it; what
+            # was already sent and has not begun is still answered, as a client that wrote its requests and closed expects.
+            with self._guard:
+                event = self._cancelled.get(self._running)
+            if event is not None:
+                event.set()
+            self._work.put(None)
         self._finished.wait(DRAIN_SECONDS)
         self._put_back()
         return 0
@@ -147,6 +154,7 @@ class Server:
                 return
             message, method, id = item
             asked = "id" in message
+            self._running = json.dumps(id) if asked else None
             try:
                 params = message.get("params", {})
                 if not isinstance(params, dict):

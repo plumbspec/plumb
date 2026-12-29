@@ -86,7 +86,7 @@
             <configuration>
               <excludes>
                 <exclude>org/plumbspec/Mutants.java</exclude>
-                <exclude>org/plumbspec/Mutate.java</exclude>
+                <exclude>org/plumbspec/MutationWorker.java</exclude>
                 <exclude>org/plumbspec/MutantRun.java</exclude>
               </excludes>
             </configuration>
@@ -101,7 +101,7 @@
               <target>${maven.compiler.release}</target>
               <includes>
                 <include>org/plumbspec/Mutants.java</include>
-                <include>org/plumbspec/Mutate.java</include>
+                <include>org/plumbspec/MutationWorker.java</include>
                 <include>org/plumbspec/MutantRun.java</include>
               </includes>
             </configuration>

@@ -11,7 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from wire_conformance import (CANCELLED, INVALID_PARAMS, INVALID_REQUEST, NO_SUCH_METHOD, NOT_INITIALIZED, PARSE_ERROR,
+from wire_conformance import (CANCELLED, INSTRUCTIONS, INVALID_PARAMS, INVALID_REQUEST, NO_SUCH_METHOD, NOT_INITIALIZED, PARSE_ERROR,
                               PROTOCOL, Wire, initialize, mutated, snapshot)
 from wire_workers import WORKERS
 
@@ -224,6 +224,31 @@ def test_an_instruction_the_worker_never_declared_is_refused_and_is_not_a_build_
     wire.refused("mutant.prepare", {"mutation": mutated(fixture.mutation, instruction={})}, code=INVALID_PARAMS)
 
 
+def test_an_instruction_the_wire_has_and_the_worker_did_not_declare_is_refused_whichever_it_is(fresh, fixture):
+    declared = set(initialize(fresh, fixture)["capabilities"]["instructions"])
+    assert declared <= set(INSTRUCTIONS) | {"future_thing"}
+    for name in sorted(set(INSTRUCTIONS) - declared):
+        fresh.refused("mutant.prepare", {"mutation": mutated(fixture.mutation, instruction={"type": name, "to": "=="})},
+                      code=INVALID_PARAMS)
+
+
+def test_a_mutation_names_the_operator_that_made_it(wire, fixture):
+    before = snapshot(fixture)
+    wire.refused("mutant.prepare", {"mutation": {**fixture.mutation, "operator": ""}}, code=INVALID_PARAMS)
+    wire.refused("mutant.prepare", {"mutation": {**fixture.mutation, "operator": 7}}, code=INVALID_PARAMS)
+    assert snapshot(fixture) == before
+
+
+def test_a_mutation_made_from_a_reading_that_has_gone_stale_is_refused_and_not_built_near_the_site(wire, fixture):
+    before = snapshot(fixture)
+    wire.refused("mutant.prepare", {"mutation": mutated(fixture.mutation, position=fixture.mutation["site"]["position"] + 50)},
+                 code=INVALID_PARAMS)
+    wire.refused("mutant.prepare", {"mutation": mutated(fixture.mutation, line=fixture.mutation["site"]["line"] + 50)},
+                 code=INVALID_PARAMS)
+    assert snapshot(fixture) == before
+    assert wire.call("mutant.prepare", {"mutation": fixture.mutation})["built"] is True
+
+
 @pytest.mark.parametrize("file", ["../outside.txt", "/etc/hostname", "a/../../outside.txt", "..\\outside.txt", "nowhere.py"])
 def test_a_file_outside_the_project_is_refused_and_left_alone(wire, fixture, file):
     outside = fixture.root.parent / "outside.txt"
@@ -433,6 +458,15 @@ def test_shutdown_puts_the_project_back_and_the_worker_ends(wire, fixture):
     _applied(wire, fixture)
     assert wire.call("shutdown") == {}
     assert wire.finish() == 0
+    assert snapshot(fixture) == before
+
+
+def test_a_lease_that_runs_out_while_a_trial_runs_stops_it_and_puts_the_project_back(wire, fixture):
+    before = snapshot(fixture)
+    handle = _applied(wire, fixture)
+    wire.ask("mutant.trial", {"mutant": handle, "tests": [fixture.slow]})
+    assert wire.silent(0.5)                 # it is running, and a minute is what the test needs
+    assert wire.finish() == 0               # and the worker is gone long before that: nobody is left to read the answer
     assert snapshot(fixture) == before
 
 

@@ -1,0 +1,240 @@
+"""The primitives the Java worker is built from, each held alone (``dev07-2-3``).
+
+The wire's own suite (``test_mutation_wire_conformance``) holds the worker as a whole, from the outside. These hold the two
+pieces it is made of that have a behaviour worth saying alone: the JSON the wire is spoken in, and the description of a
+source file's sites with the rendering of an instruction at one. Each is compiled into a harness of its own and driven from
+here, in the package of the class it holds, because both are the adapter's and not its callers'.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent
+ADAPTER = REPO / "adapters" / "java" / "adapter" / "target" / "classes"
+
+needs_adapter = pytest.mark.skipif(
+    shutil.which("javac") is None or not ADAPTER.is_dir(),
+    reason="needs a JDK and `mvn -f adapters/java/pom.xml package` to have run")
+
+
+def _run(tmp_path, name: str, source: str, stdin: str = "", *args) -> str:
+    work = tmp_path / name
+    (work / "org" / "plumbspec").mkdir(parents=True)
+    (work / "org" / "plumbspec" / f"{name}.java").write_text(source)
+    built = subprocess.run(["javac", "-cp", str(ADAPTER), "-d", str(work), str(work / "org" / "plumbspec" / f"{name}.java")],
+                           capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr
+    ran = subprocess.run(["java", "-cp", f"{work}{os.pathsep}{ADAPTER}", f"org.plumbspec.{name}", *args],
+                         input=stdin, capture_output=True, text=True, encoding="utf-8")
+    assert ran.returncode == 0, ran.stderr
+    return ran.stdout
+
+
+# ---- JSON, against the language's own -------------------------------------------------------------------------------------
+
+_JSON = '''package org.plumbspec;
+import java.io.*;
+public class JsonCheck {
+    public static void main(String[] a) throws Exception {
+        BufferedReader in = new BufferedReader(new InputStreamReader(System.in, "UTF-8"));
+        PrintStream out = new PrintStream(System.out, true, "UTF-8");
+        for (String line; (line = in.readLine()) != null; ) {
+            String text = line;
+            try { out.println("OK " + Json.write(Json.parse(text))); }
+            catch (Json.Malformed bad) { out.println("MALFORMED"); }
+        }
+    }
+}
+'''
+
+VALID = ['{}', '[]', '0', '-7', '9007199254740993', 'true', 'false', 'null', '"a"', '"\\u00e9\\u2028\\"\\\\/\\b\\f\\n\\r\\t"',
+         ' [1 , 2 ] ', '{"a":[1,-2,{"b":null,"c":true}],"d":"x"}', '{"a":1,"a":2}', '"é€😀"', '[[[[[]]]]]']
+INVALID = ['', '{', '[1,]', '{"a" 1}', '{1:2}', 'tru', '"abc', '[1 2]', '{"a":1}x', "'a'", '"\\x"', '"\\u12"', '"\\uzzzz"',
+           '[' * 300, '{"a":}', '-', '--1', '1.2.3', '"a\tb"']
+
+
+@needs_adapter
+@pytest.mark.proves("dev07-2-3", depth="unit")
+def test_json_reads_what_the_language_reads_and_writes_what_it_reads_back(tmp_path):
+    said = _run(tmp_path, "JsonCheck", _JSON, "\n".join([*VALID, *INVALID]) + "\n").splitlines()
+    assert len(said) == len(VALID) + len(INVALID)
+    for text, answer in zip(VALID, said):
+        assert answer.startswith("OK "), f"{text!r} is JSON and was refused"
+        written = answer[3:]
+        assert json.loads(written) == json.loads(text), f"{text!r} came back as {written!r}"
+        assert "\n" not in written and "\u2028" not in written and "\u2029" not in written, "one message is one line"
+    for text, answer in zip(INVALID, said[len(VALID):]):
+        assert answer == "MALFORMED", f"{text!r} is not JSON and was read as {answer!r}"
+
+
+# ---- sites and instructions -----------------------------------------------------------------------------------------------
+
+_SITES = '''package org.plumbspec;
+import java.nio.file.*;
+import java.util.*;
+public class SitesCheck {
+    public static void main(String[] a) throws Exception {
+        Path file = Paths.get(a[0]);
+        String source = Text.read(file);
+        List<Mutants.Found> found = Mutants.describe(file, source);
+        for (Mutants.Found f : found)
+            System.out.println("SITE " + f.position + " " + f.kind + " " + f.member + " " + f.line + " " + f.relation + " "
+                + f.returned + " " + f.binds);
+        for (int i = 1; i + 1 < a.length; i += 2) {
+            Mutants.Found site = found.get(Integer.parseInt(a[i]));
+            String[] how = a[i + 1].split(":", -1);
+            try {
+                System.out.println("RENDER " + a[i] + " " + Mutants.render(source, site,
+                    new Mutants.Instruction(how[0], how.length > 1 && !how[1].isEmpty() ? how[1] : null)).replace("\\n", "\\\\n"));
+            } catch (Mutants.Unfit unfit) {
+                System.out.println("UNFIT " + a[i] + " " + unfit.getMessage());
+            }
+        }
+    }
+}
+'''
+
+_SOURCE = '''package shop;
+
+class Shop {
+    private int count;
+    static final int LIMIT = 3;
+    boolean over(int n) {
+        if (n > 5 && n != LIMIT) {
+            return true;
+        }
+        return false;
+    }
+    int next(int n) {
+        return n + 1;
+    }
+    String label(int n) {
+        if (n == 0) return null;
+        return "n" + n;
+    }
+    static class Inner {
+        long twice(long n) { return n * 2; }
+    }
+    void note() { count++; }
+}
+'''
+
+
+def _sites(tmp_path, *instructions):
+    target = tmp_path / "Shop.java"
+    target.write_text(_SOURCE)
+    said = _run(tmp_path, "SitesCheck", _SITES, "", str(target), *instructions).splitlines()
+    sites = [line.split() for line in said if line.startswith("SITE ")]
+    rendered = {int(line.split()[1]): line.split(" ", 2)[2] for line in said if line.startswith("RENDER ")}
+    unfit = {int(line.split()[1]): line.split(" ", 2)[2] for line in said if line.startswith("UNFIT ")}
+    return sites, rendered, unfit
+
+
+@needs_adapter
+@pytest.mark.proves("dev07-2-3", depth="unit")
+def test_every_site_of_a_file_is_numbered_by_its_place_in_the_file_and_in_the_order_the_tree_is_walked(tmp_path):
+    sites, _, _ = _sites(tmp_path)
+    assert [(s[1], s[2], s[3], s[4]) for s in sites] == [
+        ("0", "branch", "shop.Shop#over", "7"),
+        ("1", "comparison", "shop.Shop#over", "7"),      # an `if` is met before the comparisons inside its condition
+        ("2", "comparison", "shop.Shop#over", "7"),
+        ("3", "return", "shop.Shop#over", "8"),
+        ("4", "return", "shop.Shop#over", "10"),
+        ("5", "return", "shop.Shop#next", "13"),
+        ("6", "branch", "shop.Shop#label", "16"),
+        ("7", "comparison", "shop.Shop#label", "16"),
+        ("8", "return", "shop.Shop#label", "17"),
+        ("9", "return", "shop.Shop$Inner#twice", "20"),
+    ], "the numbering belongs to the file, whatever scope is asked about; a nested class is named as the JVM names it"
+    assert not [s for s in sites if s[2] == "return" and s[4] == "16"], "`return null` for `null` is not a site: no test can notice it"
+    assert not [s for s in sites if s[3].endswith("#note")], "`count++` holds nothing a rule changes"
+
+
+@needs_adapter
+@pytest.mark.proves("dev07-2-3", depth="unit")
+def test_a_site_says_what_it_is_so_that_an_instruction_can_be_chosen_without_reading_the_tree_again(tmp_path):
+    sites, _, _ = _sites(tmp_path)
+    by = {int(s[1]): s for s in sites}
+    assert (by[1][5], by[2][5]) == (">", "!="), "a comparison names the relation it holds"
+    assert [by[i][6] for i in (3, 4, 5, 8, 9)] == ["boolean", "boolean", "numeric", "other", "numeric"], \
+        "a return is read off the method's declared type"
+    assert all(s[7] == "false" for s in sites), "nothing here binds a pattern"
+
+
+@needs_adapter
+@pytest.mark.proves("dev07-2-3", depth="unit")
+def test_an_instruction_is_rendered_at_the_site_it_names_and_nowhere_else(tmp_path):
+    _, rendered, unfit = _sites(tmp_path, "1", "replace_relation:<=", "2", "replace_relation:==", "3", "negate_value", "5", "next_value", "8", "no_value",
+                                "0", "negate_condition")
+    assert "n <= 5" in rendered[1] and "n != LIMIT" in rendered[1], "one comparison changes, its neighbour does not"
+    assert "PlumbFlag.hit(n == LIMIT)" in rendered[2], "a relation of two characters is replaced whole"
+    assert "!(true)" in rendered[3] and "return false;" in rendered[3]
+    assert "(int)((n + 1) + 1)" in rendered[5], "a numeric return is cast back to the type it was declared to return"
+    assert "PlumbFlag.hit(null)" in rendered[8]
+    assert "!(n > 5 && n != LIMIT)" in rendered[0]
+    assert all("org.plumbspec.PlumbFlag.hit(" in text for text in rendered.values()), "each mutant says whether it was reached"
+    assert not unfit
+
+
+@needs_adapter
+@pytest.mark.proves("dev07-2-3", depth="unit")
+def test_an_instruction_a_site_cannot_take_is_refused_and_never_built_anyway(tmp_path):
+    _, rendered, unfit = _sites(tmp_path, "3", "replace_relation:<=", "1", "negate_value", "0", "next_value", "1", "replace_relation:in",
+                                "3", "teleport", "9", "no_value")
+    assert set(unfit) == {3, 1, 0}, "a relation on a return, a value on a comparison, a value on a branch: each is for another site"
+    assert "Java has no relation in" in unfit[1], "a relation Java cannot write is said so, by name"
+    assert 9 in rendered, "an instruction a site can take is not refused for what its neighbours were asked"
+
+
+# ---- the server, held without a worker behind it --------------------------------------------------------------------------
+
+_SERVER = '''package org.plumbspec;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+public class ServerCheck {
+    static Set<String> set(String... names) { return new LinkedHashSet<String>(Arrays.asList(names)); }
+    public static void main(String[] a) throws Exception {
+        WireServer.Handler careless = new WireServer.Handler() {
+            public String name() { return "careless"; }
+            public String language() { return "none"; }
+            public List<String> instructions() { return Arrays.asList("negate_condition"); }
+            public void open(Path root) { }
+            public List<WireServer.Site> sites(List<String> scope) { return new ArrayList<WireServer.Site>(); }
+            public WireServer.Applied prepare(WireServer.Mutation mutation) {
+                return new WireServer.Applied() { public void apply() { } public void revert() { } };
+            }
+            public WireServer.Results trial(WireServer.Applied mutant, List<String> tests, List<List<String>> groups, Long bound,
+                                            AtomicBoolean stop) {
+                // Names nobody asked about, in an order nobody asked for: what a handler that is not careful might say.
+                return new WireServer.Results(set("z", "b", "a"), set("a"), set(), set("b", "y"));
+            }
+        };
+        new WireServer(careless, System.in, new PrintStream(System.out, true, "UTF-8")).serve();
+    }
+}
+'''
+
+
+@needs_adapter
+@pytest.mark.proves("dev07-2-3", depth="unit")
+def test_what_a_handler_reports_is_drawn_from_what_was_asked_in_the_order_it_was_asked_and_only_once(tmp_path):
+    (tmp_path / "x.txt").write_text("x")
+    site = {"kind": "branch", "member": "m", "file": "x.txt", "line": 1, "position": 0}
+    requests = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocol": 1, "root": str(tmp_path)}},
+        {"jsonrpc": "2.0", "id": 2, "method": "mutant.prepare",
+         "params": {"mutation": {"id": "x", "operator": "negate-branch", "site": site, "instruction": {"type": "negate_condition"}}}},
+        {"jsonrpc": "2.0", "id": 3, "method": "mutant.apply", "params": {"mutant": "m1"}},
+        {"jsonrpc": "2.0", "id": 4, "method": "mutant.trial", "params": {"mutant": "m1", "tests": ["a", "b", "a"]}},
+    ]
+    said = [json.loads(line) for line in
+            _run(tmp_path, "ServerCheck", _SERVER, "".join(json.dumps(r) + "\n" for r in requests)).splitlines()]
+    trial = next(message for message in said if message["id"] == 4)["result"]
+    assert trial == {"noticed": ["a", "b"], "unfinished": ["a"], "unstarted": [], "reached": ["b"]}

@@ -27,7 +27,7 @@ import java.util.Arrays;
  */
 public final class MutantRun {
 
-    /** Printed once per test that noticed. Read by {@code Mutate}; matched as a whole line. */
+    /** Printed once per test that noticed. Read by {@link MutationWorker}; matched as a whole line. */
     static final String NOTICED = "plumb-noticed\t";
 
     /** Printed when nothing ran, so a broken selector cannot read as a surviving mutant. */
@@ -39,46 +39,63 @@ public final class MutantRun {
      *  gap in the tests from a mutant on a line the story's tests were never going to run. */
     static final String REACHED = "plumb-reached\t";
 
-    public static void main(String[] args) {
-        StringBuilder noticed = new StringBuilder();
+    /** Printed the moment a test begins, so a run that is cut short can say which test it was inside. */
+    static final String STARTED = "plumb-started\t";
+
+    /** Printed when a test is over, noticed or not: what is started and never finished is what hung. */
+    static final String FINISHED = "plumb-finished\t";
+
+    /**
+     * The tests come as arguments, or one to a line on standard input when there are none (a long list outgrows a command
+     * line). <b>In the order given, one at a time</b>, and each line is out the moment it is true: a hang is then the
+     * last test that began, and the tests after it are the ones that never did. Handing the launcher the whole list at once
+     * would let the engine choose the order and would leave nothing to say until the end, which is exactly when a hung
+     * run has none to give.
+     */
+    public static void main(String[] args) throws java.io.IOException {
+        java.util.List<String> ids = new java.util.ArrayList<>(Arrays.asList(args));
+        if (ids.isEmpty()) {
+            java.io.BufferedReader in = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(System.in, java.nio.charset.StandardCharsets.UTF_8));
+            for (String line; (line = in.readLine()) != null; ) if (!line.isEmpty()) ids.add(line);
+        }
+        java.io.PrintStream out = new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, "UTF-8");
         int[] started = {0};
-        TestExecutionListener watching = new TestExecutionListener() {
-            @Override
-            public void executionStarted(TestIdentifier id) {
-                if (!id.isTest()) return;
-                started[0]++;
-                // Per test, not per run: the same mutant is faced by every citing test of every
-                // story that scoped it, and *which* of them reached it is the question.
-                PlumbFlag.clearHit();
-            }
+        org.junit.platform.launcher.Launcher launcher = LauncherFactory.create();
+        for (String id : ids) {
+            boolean[] failed = {false};
+            TestExecutionListener watching = new TestExecutionListener() {
+                @Override
+                public void executionStarted(TestIdentifier test) {
+                    if (!test.isTest()) return;
+                    started[0]++;
+                    out.print(STARTED + id + "\n");
+                    out.flush();
+                    // Per test, not per run: the same mutant is faced by every citing test of every story that scoped it,
+                    // and *which* of them reached it is the question.
+                    PlumbFlag.clearHit();
+                }
 
-            @Override
-            public void executionFinished(TestIdentifier id, TestExecutionResult result) {
-                // A test that FAILED noticed the mutant. Aborted is not noticing — an assumption
-                // that did not hold says nothing about whether the code changed underneath it.
-                if (!id.isTest()) return;
-                if (result.getStatus() == TestExecutionResult.Status.FAILED)
-                    noticed.append(NOTICED).append(id.getUniqueId()).append('\n');
-                if (PlumbFlag.wasHit())
-                    noticed.append(REACHED).append(id.getUniqueId()).append('\n');
-            }
-        };
-        LauncherFactory.create().execute(
-                LauncherDiscoveryRequestBuilder.request()
-                        .selectors(Arrays.stream(args)
-                                .map(DiscoverySelectors::selectUniqueId).collect(java.util.stream.Collectors.toList()))
-                        .build(),
-                watching);
-
-        System.out.print(noticed);
-        // A mutant nothing ran is not a mutant anything survived. Said rather than left to the
-        // reader of an empty list, and the caller treats it as noticed by everything it asked for
-        // — the direction that cannot invent confidence: it never credits a test with a kill it
-        // earned, but a selector resolving to nothing is a broken invocation, not a weak test.
-        if (started[0] == 0) System.out.println(NOTHING_RAN);
-        System.out.flush();
-        // END THE PROCESS. A suite that leaves a non-daemon executor running keeps the JVM alive
-        // after the last test, and this one is waited on.
+                @Override
+                public void executionFinished(TestIdentifier test, TestExecutionResult result) {
+                    // A test that FAILED noticed the mutant. Aborted is not noticing — an assumption that did not hold says
+                    // nothing about whether the code changed underneath it.
+                    if (!test.isTest()) return;
+                    if (result.getStatus() == TestExecutionResult.Status.FAILED) failed[0] = true;
+                }
+            };
+            launcher.execute(LauncherDiscoveryRequestBuilder.request()
+                    .selectors(DiscoverySelectors.selectUniqueId(id)).build(), watching);
+            if (failed[0]) out.print(NOTICED + id + "\n");
+            if (PlumbFlag.wasHit()) out.print(REACHED + id + "\n");
+            out.print(FINISHED + id + "\n");
+            out.flush();
+        }
+        // A mutant nothing ran is not a mutant anything survived. Said rather than left to the reader of an empty list.
+        if (started[0] == 0) out.println(NOTHING_RAN);
+        out.flush();
+        // END THE PROCESS. A suite that leaves a non-daemon executor running keeps the JVM alive after the last test, and
+        // this one is waited on.
         System.exit(0);
     }
 }
