@@ -136,9 +136,10 @@ namespace PlumbSpec.Instrumenter
         [UnmanagedCallersOnly]
         private static int AllowInlineSite(void* self, void* inlinee, void* caller, int* allow)
         {
-            // An inlined copy is the original code: a method a mutant changes is compiled where it stands.
+            // An inlined copy is the original code: a method a mutant changes is compiled where it stands, and a method that
+            // says it ran is not folded into its caller, where it would say nothing and have no frame to be a caller or a callee.
             *allow = 1;
-            try { if (Weave.IsMutated(inlinee)) *allow = 0; }
+            try { if (Weave.IsMutated(inlinee) || Weave.IsWoven(inlinee)) *allow = 0; }
             catch (Exception failed) { Log.Say($"failed\t{failed.Message}"); }
             return Com.S_OK;
         }

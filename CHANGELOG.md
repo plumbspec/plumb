@@ -2,6 +2,23 @@
 
 What each release gives you, and what to change to take it.
 
+## Unreleased — .NET draws the call graph and reports `inert`
+
+A .NET run now says two things Python and Java runs already said.
+
+**Which production member called which.** The adapter writes `edges.tsv` beside its manifest, one `caller<TAB>callee` line a
+distinct pair, and the same program written in C#, Python and Java draws the same graph, built in debug and in release. A
+production method the adapter probes is no longer folded into its caller by the runtime: an inlined method has no probe and no
+frame, so a release build used to lose it from the trace.
+
+**`inert` for a test that reads the artifact and runs none of it.** It read `untouched` always. A read is now seen where the
+test makes it, for `File.ReadAll*`, `File.Open*`, `new FileStream(path, …)`, `new StreamReader(path)`, a type's `GetMethods`,
+`GetMethod`, `GetProperties`, `GetFields`, `GetMembers`, `GetConstructors`, `GetCustomAttributes` and an assembly's `GetTypes`,
+and what is read is a production assembly, its symbols, the source they name, or a type of one:
+
+- a read made by a library the adapter did not rewrite — a loader handed a path — is not seen, and the test reads `untouched`.
+- a test that reads the artifact and then drives it reads `grounded`, as it did.
+
 ## Unreleased — .NET mutation
 
 `plumb board --mutation` now runs over a .NET project, as it does over Python and Java projects, and **it never writes to your

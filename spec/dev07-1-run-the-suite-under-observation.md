@@ -187,6 +187,13 @@ flowchart TD
   * dev07-1-3-sr18 - where a runtime offers a cheaper hook than the one every supported runtime
     carries, the adapter takes the cheaper one there, and the trace it records is the trace the
     other records, so no fact depends on which runtime observed it
+  * dev07-1-3-sr19 - where the runtime's own libraries are not woven, a test's read of the artifact
+    is seen at the call, in code the adapter did rewrite, for a short fixed list of ways to read a
+    file or a type's members; what is read is the production surface's own — its assemblies, their
+    symbols and the source those name, or a type of them — and a read of anything else, or made
+    where the adapter is not looking, says nothing
+  * dev07-1-3-sr20 - a production method the adapter probes is never folded into its caller by the
+    runtime, so that it says it ran, and a caller that is itself production can be named for it
 
 #### Non-Functional Requirements
   * dev07-1-3-nfr1 - running under observation costs about what the tests already cost
@@ -203,13 +210,13 @@ flowchart TD
     its host, and whether the host is a sufficient name is unsettled
   * dev07-1-3-u04 - a thread that predates the window and takes work by accepting a connection
     is seen by neither adapter; a corpus that needs those threads needs a collector outside them
-  * dev07-1-3-u07 - how a .NET test's read of the artifact is observed is open: nothing in the
-    process hears a file or reflection read without weaving the runtime's own libraries, so `inert`
-    is withheld there
   * dev07-1-3-u08 - code a test's setup runs before the test's own code opens the window is
     attributed to no test, and whether that loses a fact a reader needs is unsettled
   * dev07-1-3-u10 - whether the sharing host builds for the platforms its project does not ship it
     for is unchecked
+  * dev07-1-3-u12 - a read made by a library the adapter did not rewrite — a loader handed a path, a
+    helper in a package — is not seen, so a test whose only reading is that reads `untouched` and
+    never `inert`, and how many structural tests that costs a project is unmeasured
   * dev07-1-3-u11 - whether the instrumenter, built natively for Windows, loads into the sharing
     host there unsigned, as it does on Linux, is unchecked; the host checks an instrumenter's
     signature on Windows alone

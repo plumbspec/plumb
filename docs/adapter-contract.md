@@ -217,7 +217,7 @@ Notes an adapter author needs and the field names do not carry:
   story asks for, and the only fact that proves a structural story. `untouched` means it did neither, which is
   what `assert True` does. Emit `inert` only if you can actually see the read: an adapter that
   watches execution alone cannot tell the two apart, and saying `inert` anyway hands a passing
-  grade to a test that touched nothing. Both shipped adapters see reads and emit the current major.
+  grade to a test that touched nothing. All three shipped adapters see reads and emit the current major.
   `inert` is not a weaker `ungrounded`: it means no production code ran at all, which is what
   inspecting an artifact looks like, and it is the positive proof a structural story needs.
   `not-checked` means the question could not be asked — no entry points, or no production roots.

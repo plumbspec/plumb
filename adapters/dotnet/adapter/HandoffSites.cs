@@ -17,8 +17,8 @@ namespace PlumbSpec
     internal static class HandoffSites
     {
         /// <summary>Every shim, by the signature of the call it stands in for.</summary>
-        internal static readonly Dictionary<string, (MethodInfo Shim, Call Call)> Shims = typeof(Handoff)
-            .GetMethods(BindingFlags.Public | BindingFlags.Static)
+        internal static readonly Dictionary<string, (MethodInfo Shim, Call Call)> Shims = new[] { typeof(Handoff), typeof(Reads) }
+            .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Static))
             .Select(m => (Method: m, For: m.GetCustomAttribute<StandsInForAttribute>()))
             .Where(m => m.For != null)
             .ToDictionary(m => HandoffMatch.Key(m.For!.Type.FullName!, m.For.Member, m.Method.GetGenericArguments().Length,
@@ -29,7 +29,8 @@ namespace PlumbSpec
         /// <summary>The shims as the matcher reads them: by the call's signature, the shim's name and
         /// how the call stands.</summary>
         internal static readonly Dictionary<string, (string Shim, Call Call)> Table =
-            Shims.ToDictionary(s => s.Key, s => (s.Value.Shim.Name, s.Value.Call), StringComparer.Ordinal);
+            Shims.ToDictionary(s => s.Key, s => ($"{s.Value.Shim.DeclaringType!.Name}.{s.Value.Shim.Name}", s.Value.Call),
+                               StringComparer.Ordinal);
 
         /// <summary>A parameter's type, as <see cref="SignatureNames"/> spells it from metadata.</summary>
         private static string Name(Type type)

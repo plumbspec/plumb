@@ -174,6 +174,14 @@ namespace PlumbSpec.Instrumenter
             return plan != null && plan.Edits.ContainsKey(token);
         }
 
+        /// <summary>Whether this method is production code the weave puts a probe in: one is not inlined, because an inlined
+        /// copy is the original code, with no probe and no frame of its own to be a caller or a callee.</summary>
+        public static bool IsWoven(void* method)
+        {
+            var (plan, _, _) = Find(method);
+            return plan != null && plan.Production;
+        }
+
         public static void Instrument(void* method)
         {
             var (plan, token, module) = Find(method);
@@ -443,14 +451,21 @@ namespace PlumbSpec.Instrumenter
                 };
                 if (plan.Handoffs.Count > 0)
                 {
-                    var handoff = TypeRef(emit, assemblyRef, "PlumbSpec.Handoff");
+                    var homes = new Dictionary<string, int>(StringComparer.Ordinal);
                     var emit2 = Emitter(module, IMetaDataEmit2);
                     var shims = new Dictionary<string, int>(StringComparer.Ordinal);
                     foreach (var (call, shim, signature, instantiation) in plan.Handoffs)
                     {
                         var key = shim + Convert.ToHexString(signature);
                         if (!shims.TryGetValue(key, out var reference))
-                            shims[key] = reference = MemberRef(emit, handoff, shim, signature);
+                        {
+                            // A shim is named for the type it is in and its own name: `Handoff.Run`, `Reads.ReadAllText`.
+                            var dot = shim.IndexOf('.');
+                            var home = shim.Substring(0, dot);
+                            if (!homes.TryGetValue(home, out var type))
+                                homes[home] = type = TypeRef(emit, assemblyRef, "PlumbSpec." + home);
+                            shims[key] = reference = MemberRef(emit, type, shim.Substring(dot + 1), signature);
+                        }
                         tokens.Retarget[call] = instantiation == null ? reference : MethodSpec(emit2, reference, instantiation);
                     }
                 }

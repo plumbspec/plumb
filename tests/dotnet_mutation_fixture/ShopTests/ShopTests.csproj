@@ -11,5 +11,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Shop/Shop.csproj" />
+    <ProjectReference Include="../Extras/Extras.csproj" />
   </ItemGroup>
 </Project>

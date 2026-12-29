@@ -126,8 +126,12 @@ them apart:
 
 Anything else reaching an entry point with the test's flow — a timer, or a hand-off a library made —
 is work the test sent somewhere, and reads `dispatched` (`dev07-1-4-sr4`). A hand-off a library makes
-whose work never arrives is not seen (`dev07-1-4-u5`). `inert` is never said: a read of the artifact is not
-observed yet (`dev07-1-3-u07`), and `inert` is not claimed from an absence. A test whose body never ran
+whose work never arrives is not seen (`dev07-1-4-u5`). A test that reads the production artifact and runs none of it reads
+`inert` (`dev07-1-3-sr19`): the read is seen at the call, in code the weave rewrote, for `File.ReadAll*`, `File.Open*`,
+`new FileStream(path, …)`, `new StreamReader(path)`, `Type.GetMethods`/`GetMethod`/`GetProperties`/`GetFields`/`GetMembers`/
+`GetConstructors`, `MemberInfo.GetCustomAttributes` and `Assembly.GetTypes`, and what is read is a production assembly, its
+symbols, the source they name, or a type of one. A read made any other way is not seen (`dev07-1-3-u12`), and `inert` is
+not claimed from an absence. A test whose body never ran
 — skipped, or marked by a test attribute the weave does not know — reads `not-checked`.
 
 **Read as loaded, never before** (`dev07-1-3-sr16`). The adapter declares only names — the tests,
@@ -140,8 +144,7 @@ read from what it reported: if it met no production assembly, every fact read fr
 
 ## Not yet
 
-Reads (`inert`), setup code run before a test's own window opens (`dev07-1-3-u08`), progress
-(`dev07-1-5`) and plumb coverage.
+Setup code run before a test's own window opens (`dev07-1-3-u08`) and plumb coverage.
 
 ## Beside the artifact
 

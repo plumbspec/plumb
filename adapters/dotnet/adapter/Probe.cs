@@ -70,13 +70,33 @@ namespace PlumbSpec
 
         /// <summary>The first instruction of every production method, naming the member it is
         /// (<see cref="Members"/>): inside a window, the member is one the test drove.</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static void Ran(string member)
         {
             var scope = Current.Value;
             if (scope == null || scope.Closed) return;
+            Edges.Entered(member);
             scope.Ran = true;
             if (Open.Value == null) scope.Outside = true;
             else scope.Drove(member);
+        }
+
+        /// <summary>A shim for a read of a file (<see cref="Reads"/>): inside a window, a read of the production artifact.</summary>
+        public static void Read(string? path)
+        {
+            var scope = Current.Value;
+            if (scope == null || scope.Closed || scope.Read) return;
+            if (Artifact.Is(path)) scope.Read = true;
+        }
+
+        /// <summary>A shim for a read of a type's members or an assembly's types: inside a window, a read of production code.</summary>
+        public static void Reflected(Type type) => Reflected(type.Assembly);
+
+        public static void Reflected(System.Reflection.Assembly assembly)
+        {
+            var scope = Current.Value;
+            if (scope == null || scope.Closed || scope.Read) return;
+            if (Artifact.Is(assembly)) scope.Read = true;
         }
 
         /// <summary>Just before the instruction a mutant changes: the test whose flow is here evaluated it
@@ -88,8 +108,10 @@ namespace PlumbSpec
         }
 
         /// <summary>The first instruction of a declared entry point.</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static void Enter(string entryPoint)
         {
+            if (Current.Value is { Closed: false }) Edges.Entered(entryPoint);
             var outer = Open.Value;
             Open.Value = new Window(outer, entryPoint);
             // Only the outermost is an arrival (dev07-1-4-sr3): a door inside an open window is a room
@@ -229,7 +251,7 @@ namespace PlumbSpec
             private readonly object gate = new object();
             private readonly List<string> entered = new List<string>();
             private readonly SortedSet<string> drove = new SortedSet<string>(StringComparer.Ordinal);
-            private volatile bool ran, closed, reach;
+            private volatile bool ran, closed, reach, read;
 
             /// <summary>Whether the flow evaluated the instruction a mutant changed.</summary>
             public bool Reach { get => reach; set => reach = value; }
@@ -246,6 +268,9 @@ namespace PlumbSpec
             }
 
             public bool Ran { get => ran; set => ran = value; }
+
+            /// <summary>Whether the test read the production artifact as data (<see cref="Reads"/>).</summary>
+            public bool Read { get => read; set => read = value; }
 
             public bool Closed { get => closed; set => closed = value; }
 

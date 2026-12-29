@@ -130,6 +130,12 @@ namespace PlumbSpec
             foreach (var (test, members) in drove) o.Append(test).Append('\t').Append(string.Join(",", members)).Append('\n');
             File.WriteAllText(Path.Combine(Path.GetDirectoryName(manifestPath!)!, "wired.txt"), o.ToString(),
                               new UTF8Encoding(false));
+            // `caller<TAB>callee`, one line a distinct pair, written on every run and empty when none was taken: present and
+            // empty says "asked, nothing joined", which an absent file cannot (`dev07-1-3`).
+            var joins = new StringBuilder();
+            foreach (var (caller, callee) in Edges.Taken()) joins.Append(caller).Append('\t').Append(callee).Append('\n');
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(manifestPath!)!, "edges.tsv"), joins.ToString(),
+                              new UTF8Encoding(false));
         }
 
         /// <summary>One line of a trial's progress, where a mutation trial is watching: a test's start, and its end with
@@ -156,9 +162,9 @@ namespace PlumbSpec
         /// The test's own flow reaching an entry point is <c>grounded</c>; work it handed to another
         /// thread reaching one, or a hand-off seen and not arrived, is <c>dispatched</c>.
         /// No window is a test whose body never ran — skipped before it began, or marked by an
-        /// attribute the weave does not know — and nothing could be asked of it. A read of the
-        /// artifact is not observed (dev07-1-3-u07), so <c>inert</c> is never said: a test that ran
-        /// nothing is <c>untouched</c>, which grants nothing, rather than <c>inert</c> on the
+        /// attribute the weave does not know — and nothing could be asked of it. A test that ran
+        /// nothing and was seen to read the artifact is <c>inert</c>; one that ran nothing and was
+        /// seen to read nothing is <c>untouched</c>, which grants nothing, rather than <c>inert</c> on the
         /// strength of an absence.
         /// </remarks>
         private string Grounding(Probe.Scope? scope)
@@ -169,7 +175,10 @@ namespace PlumbSpec
             // point elsewhere. What is left is a hand-off seen leaving, whose work may arrive after
             // the window closed — not a definite negative, because we stopped looking (dev07-1-4).
             if (scope.Elsewhere || scope.HandedOff) return "dispatched";
-            return scope.Ran ? "ungrounded" : "untouched";
+            if (scope.Ran) return "ungrounded";
+            // `inert` is the positive claim that the artifact was read and none of it run, and it is made only for a read that
+            // was seen (dev07-1-3-sr19): a test that touched nothing, or read it where the weave did not see, is `untouched`.
+            return scope.Read ? "inert" : "untouched";
         }
 
         /// <summary>

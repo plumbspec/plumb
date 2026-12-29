@@ -12,8 +12,9 @@ wraps each declared entry point so its window closes on every way out, and opens
 in the test's own code — VSTest reports a test from another thread than the one running it, and
 xUnit runs test classes at once. Hand-offs are retargeted to shims that carry the window, and each
 async step says whose flow it resumes, so work sent elsewhere reads `dispatched` and work awaited
-stays the test's own. Reads are not observed (`dev07-1-3-u07`), so a test that reads the
-artifact reads `untouched` rather than `inert` until they are.
+stays the test's own. A read of the artifact is seen where the test makes it, from a fixed list of ways to read a
+file or a type's members (`dev07-1-3-sr19`), so a test that reads it and runs none of it reads `inert`, and one that reads
+it where the adapter is not looking reads `untouched` (`dev07-1-3-u12`).
 
 The sample targets `net6.0`, so its testhost runs on the floor runtime (`dev07-1-1-ur1`) whatever
 SDK built it — the floor is held by running there, not by reading a version.
@@ -234,8 +235,17 @@ def test_the_facts_name_the_runtime_and_the_instrument_that_made_them(board):
 EXPECTED = {
     "Sample.Tests.GroundingTests.DrivesTheEntryPointDirectly": "grounded",
     "Sample.Tests.GroundingTests.ExercisesCodeNoEntryPointReaches": "ungrounded",
-    # `inert` once a read is observable (`dev07-1-3-u07`); never `inert` from the absence alone.
-    "Sample.Tests.GroundingTests.TheEntryPointTypeIsWhereWeSayItIs": "untouched",
+    # A read of the artifact, seen where the test calls it (`dev07-1-3-sr19`): `inert`, and never from an absence alone.
+    "Sample.Tests.GroundingTests.TheEntryPointTypeIsWhereWeSayItIs": "inert",
+    "Sample.Tests.ReadTests.ReadsTheSourceOfTheArtifact": "inert",
+    "Sample.Tests.ReadTests.ReadsTheMembersOfTheArtifact": "inert",
+    "Sample.Tests.ReadTests.ReadsTheArtifactAsAStream": "inert",
+    "Sample.Tests.ReadTests.ReadsTheAttributesOfTheArtifact": "inert",
+    # Running it makes the read a part of a wired test, and what is not production, or is read where nothing sees it, claims nothing.
+    "Sample.Tests.ReadTests.ReadsTheArtifactAndThenDrivesIt": "grounded",
+    "Sample.Tests.ReadTests.ReadsTheArtifactAndThenRunsItOutsideEveryEntryPoint": "ungrounded",
+    "Sample.Tests.ReadTests.ReadsTheMembersOfATestType": "untouched",
+    "Sample.Tests.ReadTests.ReadsTheArtifactWhereNothingSeesIt": "untouched",
     "Sample.Tests.GroundingTests.AnEntryPointOfEveryShapeStillAnswersAsBuilt": "grounded",
     "Sample.Tests.GroundingTests.AnEntryPointThatThrowsStillGrounds": "grounded",
     "Sample.Tests.DrivingAlongside.DrivesTheEntryPointWhileAnotherTestWaits": "grounded",
