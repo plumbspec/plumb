@@ -2,6 +2,19 @@
 
 What each release gives you, and what to change to take it.
 
+## Unreleased — .NET mutation
+
+`plumb board --mutation` now runs over a .NET project, as it does over Python and Java projects, and **it never writes to your
+source and builds nothing**: a mutant changes a few instructions of the assemblies your tests already run, as the runtime
+compiles them, through the engine the adapter already loads.
+
+- needs at least one declared entry point and the CLR Instrumentation Engine, and says which is missing when it is refused.
+- a story is mutated in the methods its passing tests drove through an entry point, and each mutant is run once for every story
+  that shares it, with the tests that hung or were not reached named as they are for Java.
+- a mutant the instructions cannot express (`!` on a string, say) is named and left out of every score, and a mutant the
+  runtime did not take is an error and never a survivor.
+- a debug build and a release build of the same source are both mutated; the two are different instructions.
+
 ## Unreleased — Java mutation never writes to your source
 
 Java mutation rewrote your source file in place, compiled it, ran the tests and put the file back, with a copy of the

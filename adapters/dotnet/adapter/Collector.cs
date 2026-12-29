@@ -43,7 +43,12 @@ namespace PlumbSpec
         private readonly string measuredAt =
             DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
-        private string? manifestPath, runFile, instrumenterLog;
+        private string? manifestPath, runFile, instrumenterLog, trialProgress;
+
+        /// <summary>The production members each test drove inside an entry point's window, by the test's
+        /// name: what the mutation pass scopes a story's mutants by.</summary>
+        private readonly List<(string Test, IReadOnlyList<string> Members)> drove =
+            new List<(string, IReadOnlyList<string>)>();
 
         private bool entryPointsDeclared;
 
@@ -69,7 +74,11 @@ namespace PlumbSpec
             manifest.ObservedTests = 0;
         }
 
-        public void TestCaseStart(TestCaseStartArgs testCaseStartArgs) { }
+        public void TestCaseStart(TestCaseStartArgs testCaseStartArgs)
+        {
+            var test = testCaseStartArgs.TestCase;
+            if (test != null) Said("start\t" + NameOf(test));
+        }
 
         public void TestCaseEnd(TestCaseEndArgs testCaseEndArgs)
         {
@@ -84,6 +93,8 @@ namespace PlumbSpec
             var scope = Probe.Take(type + "." + method);
             var grounding = Grounding(scope);
             groundingByTest.Add((name, grounding));
+            if (scope != null && scope.DroveAll().Count > 0) drove.Add((name, scope.DroveAll()));
+            Said("end\t" + name + "\t" + result + "\t" + (scope != null && scope.Reach ? "1" : "0"));
             // The window's two facts, where a window was read; where it was not, not reported.
             var read = grounding != NotChecked ? scope : null;
             foreach (var claim in Citations.On(test.Source, test.FullyQualifiedName))
@@ -108,6 +119,33 @@ namespace PlumbSpec
                     : "none — citations only, grounding not observed");
             manifest.Write(manifestPath);
             Report();
+            WriteDrove();
+        }
+
+        /// <summary>One line a test that drove production code under an entry point, and the members it drove, beside
+        /// the manifest: the file the mutation pass reads to know where each story's tests reach.</summary>
+        private void WriteDrove()
+        {
+            var o = new StringBuilder();
+            foreach (var (test, members) in drove) o.Append(test).Append('\t').Append(string.Join(",", members)).Append('\n');
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(manifestPath!)!, "wired.txt"), o.ToString(),
+                              new UTF8Encoding(false));
+        }
+
+        /// <summary>One line of a trial's progress, where a mutation trial is watching: a test's start, and its end with
+        /// its outcome and whether it reached the mutated instruction. Appended whole as it happens, because the run may
+        /// be killed with a test still going and what it said is all there will be.</summary>
+        private void Said(string line)
+        {
+            if (trialProgress == null) return;
+            try
+            {
+                lock (drove) File.AppendAllText(trialProgress, line + "\n", new UTF8Encoding(false));
+            }
+            catch (IOException)
+            {
+                // A trial that cannot be watched reads as one that never began, and says so.
+            }
         }
 
         /// <summary>
@@ -249,6 +287,7 @@ namespace PlumbSpec
             manifestPath = document.SelectSingleNode("//Manifest")?.InnerText;
             runFile = document.SelectSingleNode("//RunFile")?.InnerText;
             instrumenterLog = document.SelectSingleNode("//InstrumenterLog")?.InnerText;
+            trialProgress = document.SelectSingleNode("//TrialProgress")?.InnerText;
         }
 
         /// <summary>

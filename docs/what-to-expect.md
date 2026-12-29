@@ -270,7 +270,7 @@ to limit it: `plumb board --mutation tests/test_orders.py`.
 
 ### What mutation does to your files
 
-**In Python it edits your source files in place while it runs; in Java it never writes to them.** A Java mutant is compiled from memory into a folder of its own and run from there, so a Java project needs none of the cautions below. In Python, one mutant at a time: the file is rewritten
+**In Python it edits your source files in place while it runs; in Java and .NET it never writes to them.** A Java mutant is compiled from memory into a folder of its own and run from there; a .NET mutant is a few instructions changed in the assemblies your tests already run, as the runtime compiles them, and nothing is built. A Java or .NET project needs none of the cautions below, except that a .NET project is not rebuilt while the run goes, because that would change what is mutated. In Python, one mutant at a time: the file is rewritten
 with the change, the citing tests run, and the original is put back. A copy of the original is
 parked in `.plumb-mutation-rescue` at the project root first, so a run killed partway — a closed
 terminal, a CI timeout — is put back by the next `plumb board` before any test runs, and it says

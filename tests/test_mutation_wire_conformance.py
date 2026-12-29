@@ -391,13 +391,20 @@ def test_a_trial_names_a_mutant_and_its_tests(wire, fixture, params):
     wire.refused("mutant.trial", {"mutant": handle, "tests": [], "bound_ms": -1}, code=INVALID_PARAMS)
 
 
-def test_a_test_that_outlasts_the_bound_is_unfinished_and_the_rest_wait(wire, fixture):
+def test_a_test_that_outlasts_the_bound_is_unfinished_and_each_other_test_is_said_once_for_what_became_of_it(wire, fixture):
+    """The slow test is the one still running; what became of the others depends on whether the runner runs tests one at a time.
+
+    A runner that does leaves the tests after the slow one **unstarted**, and a runner that runs several at once may have
+    begun them, and finished them: both are right, because what a trial promises is that each test is said once, in the
+    place that says what happened to it. The test asked first is never held back by one asked after it.
+    """
     handle = _applied(wire, fixture)
     tests = [fixture.notices[0], fixture.slow, fixture.notices[1]]
     result = wire.call("mutant.trial", {"mutant": handle, "tests": tests, "bound_ms": fixture.bound_ms})
-    assert result["noticed"] == [fixture.notices[0]]
     assert result["unfinished"] == [fixture.slow]
-    assert result["unstarted"] == [fixture.notices[1]]
+    assert fixture.notices[0] in result["noticed"]
+    said = [*result["noticed"], *result["unstarted"]]
+    assert sorted(said) == sorted(fixture.notices)
 
 
 def test_unknown_keys_are_ignored_wherever_they_are_sent(fresh, fixture):

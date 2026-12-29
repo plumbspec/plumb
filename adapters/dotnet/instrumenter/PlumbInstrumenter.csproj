@@ -23,6 +23,7 @@
     <Compile Include="../adapter/HandoffMatch.cs" Link="Shared/HandoffMatch.cs" />
     <Compile Include="../adapter/Signature.cs" Link="Shared/Signature.cs" />
     <Compile Include="../adapter/Il.cs" Link="Shared/Il.cs" />
+    <Compile Include="../adapter/Members.cs" Link="Shared/Members.cs" />
   </ItemGroup>
   <!-- The engine finds the instrumenter by the config beside it, and loads the module the config
        names, so each platform's config names that platform's library. -->

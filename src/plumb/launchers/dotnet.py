@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from plumb import family, launch, release, runfile
+from plumb.adapters.dotnet import mutation as dotnet_mutation
 from plumb.config import Config, InvalidConfig
 from plumb.core.manifest import Manifest
 from plumb.launch import GROUNDING_LINE, LaunchFailed, NOTHING_INSTRUMENTED, PER_TEST, RUN_FILE, SUITE_TIMEOUT
@@ -58,7 +59,7 @@ DOTNET_COLLECTOR = "PlumbSpec.Collector, PlumbSpec.Adapter, Version=1.0.0.0, Cul
 
 
 def _dotnet(config: Config, *, report: Callable[[str], None] | None,
-            tests: bool = False) -> tuple[Manifest, bool]:
+            tests: bool = False, mutation: bool = False) -> tuple[Manifest, bool]:
     """The build's output, run by VSTest where the build wrote it, woven as the runtime compiles.
 
     **Woven in place, through the host the project already carries** (`dev07-1-3-sr11`, `sr12`).
@@ -78,6 +79,17 @@ def _dotnet(config: Config, *, report: Callable[[str], None] | None,
     """
     say = report or (lambda line: None)
     built = _dotnet_tests(config)
+    if mutation and not config.entry_points:
+        # REFUSED WHERE THE SCOPE CANNOT BE COLLECTED, rather than run over a scope of nothing (`dev07-2-1`): with no entry
+        # point declared there is no window, every story reports `nothing to mutate`, and that reads as a finding about
+        # the project when it is this tool having had nothing to look through.
+        raise LaunchFailed(
+            "mutation needs at least one declared entry point, and this project declares none.\n\n"
+            "Chapter 4 mutates only the code your tests drove *through* an entry point — never the whole call tree, "
+            "which pulls in every helper a test brushed past. Without one there is no scope to mutate, and a run "
+            "would report every story clean without having looked.\n\n"
+            "  Declare where the wired system begins:\n\n"
+            "    entry_points = [\"MyApp.Service.Handle\"]")
     # Before anything is launched: a divergence found afterwards arrives as a test the build passes
     # failing inside the testhost, and reads as the project's defect (`dev07-1-1`).
     _runtime_parity(config, built, say)
@@ -87,26 +99,12 @@ def _dotnet(config: Config, *, report: Callable[[str], None] | None,
     for stale in ("report.txt", "instrumenter.log", "plan.tsv"):
         (work / stale).unlink(missing_ok=True)
 
-    where = _engine_platform()
-    # Said whatever the caller listens to: which verification ran is never silent, and a session
-    # that hears nothing else still hears this (`dev00-1-1-nfr1`).
-    collector, instrumenter = _dotnet_adapter(where.rid, lambda line: print(line, file=sys.stderr))
-    engine = _engine(built, where)
-
-    run_file = runfile.write(config, work / RUN_FILE)
-    dotnet = shutil.which("dotnet") or "dotnet"
-    log = work / "instrumenter.log"
-    variables = _profiler_variables(engine, instrumenter, where, work / "plan.tsv", log, say)
-    if variables:
-        planned = subprocess.run(
-            [dotnet, collector, "plan", str(built.parent), built.name, str(run_file),
-             str(work / "plan.tsv")], capture_output=True, encoding="utf-8", errors="replace",
-            timeout=SUITE_TIMEOUT)
-        if planned.returncode != 0 or not (work / "plan.tsv").is_file():
-            # An instrument failure costs the wiring fact and never the run (`dev07-1-3-nfr2`).
-            say(f"dotnet: the weave could not be declared, and the suite runs unobserved: "
-                f"{(planned.stderr or planned.stdout).strip()[-500:]}")
-            variables = {}
+    collector, variables, run_file, dotnet, log = _watched(config, built, work, say)
+    if mutation and not variables:
+        raise LaunchFailed(
+            "mutation needs the CLR Instrumentation Engine, and this run could not load it, so nothing could be "
+            "changed as the runtime compiles it and nothing could say which code a test drove. The lines above name "
+            "why; a board without mutation runs on this machine and says what it could not observe.")
     settings = work / "plumb.runsettings"
     settings.write_text(_runsettings(collector, manifest_path, run_file, work / "results", log,
                                      variables))
@@ -150,6 +148,7 @@ def _dotnet(config: Config, *, report: Callable[[str], None] | None,
             + "   (--tests names them)")
 
     reached = _instrumenter_said(log, say)
+    mutating = _mutation_worker(config, built, work, collector, variables, run_file, dotnet) if mutation else None
     # Declared and not watched is a run that went blind, which is a different `not-checked` from
     # nobody having declared anything, and the reader's next move differs (`dev07-1-4-ur5`).
     blind = bool(config.entry_points or config.production) and not reached
@@ -158,7 +157,70 @@ def _dotnet(config: Config, *, report: Callable[[str], None] | None,
             "instrumenter met no production assembly, so no grounding was observed. Check that "
             "`production` names the production assemblies, by assembly name")
         launch._name_the_exact_patterns(config, say, adapter="dotnet", noun="assembly")
-    return Manifest.read(manifest_path), blind
+    manifest = Manifest.read(manifest_path)
+    if mutating:
+        # THE LONG PHASE, and so the one that most needs to say it is alive (`dev07-1-3`): a mutant is a test run, and one
+        # that takes a minute is indistinguishable from a worker that has stopped.
+        stop, watcher = launch._heartbeat("mutation", say, None, "mutants", label="dotnet")
+        try:
+            manifest = dotnet_mutation.fill(manifest, work, mutating[0], config.root, say, probe=mutating[1])
+        finally:
+            stop.set()
+            watcher.join(timeout=1)
+    return manifest, blind
+
+
+def _mutation_worker(config: Config, built: Path, work: Path, collector: str, variables: dict[str, str], run_file: Path,
+                     dotnet: str) -> tuple[tuple, tuple]:
+    """The worker mutation's trials go through, and the command that times what a trial pays before a test runs (`dev07-2-3`).
+
+    A trial is one run of the same suite, woven the same way, in a folder of its own so it never overwrites what the
+    board is made from, with one more variable: where the instrumenter finds the mutant to apply as the runtime compiles
+    a method. The worker is told where those files are and how to run the tests, and adds the filter that picks the tests
+    it was asked for.
+    """
+    trial = work / "trial"
+    shutil.rmtree(trial, ignore_errors=True)
+    trial.mkdir(parents=True)
+    mutant, progress, log = trial / "mutant.tsv", trial / "progress.tsv", trial / "instrumenter.log"
+    settings = trial / "plumb.runsettings"
+    settings.write_text(_runsettings(collector, trial / "manifest.json", run_file, trial / "results", log,
+                                     {**variables, "PLUMB_MUTANT": str(mutant), "PLUMB_INSTRUMENTER_LOG": str(log)},
+                                     progress=progress))
+    run = [dotnet, "test", str(built), "--settings", str(settings)]
+    facts = [("output", built.parent), ("mutant", mutant), ("progress", progress), ("log", trial / "run.out"),
+             ("instrumenter", log), ("cwd", config.root.resolve()), *(("production", pattern) for pattern in config.production),
+             *(("run", argument) for argument in run)]
+    (trial / "worker.tsv").write_text("".join(f"{key}\t{value}\n" for key, value in facts), encoding="utf-8")
+    return ((dotnet, collector, "mutation-worker", str(trial / "worker.tsv")),
+            (*run, "--filter", "FullyQualifiedName=plumb.none.such.test"))
+
+
+def _watched(config: Config, built: Path, work: Path, say: Callable[[str], None]) -> tuple[str, dict[str, str], Path, str, Path]:
+    """What a run of the tests needs to be watched: the collector, the variables that load the engine with plumb's
+    instrumenter in it (none, where it cannot be loaded here and the suite runs unobserved), the run file, `dotnet`, and the
+    instrumenter's log."""
+    where = _engine_platform()
+    # Said whatever the caller listens to: which verification ran is never silent, and a session
+    # that hears nothing else still hears this (`dev00-1-1-nfr1`).
+    collector, instrumenter = _dotnet_adapter(where.rid, lambda line: print(line, file=sys.stderr))
+    engine = _engine(built, where)
+
+    run_file = runfile.write(config, work / RUN_FILE)
+    dotnet = shutil.which("dotnet") or "dotnet"
+    log = work / "instrumenter.log"
+    variables = _profiler_variables(engine, instrumenter, where, work / "plan.tsv", log, say)
+    if variables:
+        planned = subprocess.run(
+            [dotnet, collector, "plan", str(built.parent), built.name, str(run_file),
+             str(work / "plan.tsv")], capture_output=True, encoding="utf-8", errors="replace",
+            timeout=SUITE_TIMEOUT)
+        if planned.returncode != 0 or not (work / "plan.tsv").is_file():
+            # An instrument failure costs the wiring fact and never the run (`dev07-1-3-nfr2`).
+            say(f"dotnet: the weave could not be declared, and the suite runs unobserved: "
+                f"{(planned.stderr or planned.stdout).strip()[-500:]}")
+            variables = {}
+    return collector, variables, run_file, dotnet, log
 
 
 def _discovered_dotnet(dotnet: str, built: Path, cwd: Path, listing: Path) -> int:
@@ -509,9 +571,9 @@ def _references(project: Path, built: Path):
 
 
 def _runsettings(collector: str, manifest: Path, run_file: Path, results: Path, log: Path,
-                 variables: dict[str, str]) -> str:
+                 variables: dict[str, str], progress: Path | None = None) -> str:
     """The run settings: the collector and where the run's files are, and the testhost's variables
-    that load the engine."""
+    that load the engine. ``progress`` is where a mutation trial is watched from: each test's start and end."""
     from xml.sax.saxutils import quoteattr, escape
 
     environment = "".join(f"<{name}>{escape(value)}</{name}>" for name, value in variables.items())
@@ -525,7 +587,9 @@ def _runsettings(collector: str, manifest: Path, run_file: Path, results: Path, 
         f"codebase={quoteattr(collector)}>\n"
         f"      <Configuration><Manifest>{escape(str(manifest))}</Manifest>"
         f"<RunFile>{escape(str(run_file))}</RunFile>"
-        f"<InstrumenterLog>{escape(str(log))}</InstrumenterLog></Configuration>\n"
+        f"<InstrumenterLog>{escape(str(log))}</InstrumenterLog>"
+        + (f"<TrialProgress>{escape(str(progress))}</TrialProgress>" if progress else "")
+        + "</Configuration>\n"
         "    </InProcDataCollector>\n"
         "  </InProcDataCollectors></InProcDataCollectionRunSettings>\n"
         "</RunSettings>\n")
@@ -633,8 +697,8 @@ def _fetched_dotnet(rid: str, say: Callable[[str], None]) -> Path:
 
 def produce(config: Config, *, pytest_args, mutation: bool, report, tests: bool) -> tuple[Manifest, bool]:
     """This project's manifest from running its tests, and whether its observation failed doing so
-    (`dev07-1-3`). ``pytest_args`` is Python's, and mutation is not yet this adapter's."""
-    return _dotnet(config, report=report, tests=tests)
+    (`dev07-1-3`). ``pytest_args`` is Python's."""
+    return _dotnet(config, report=report, tests=tests, mutation=mutation)
 
 
 def cited(config: Config, *, pytest_args, report) -> list[str]:

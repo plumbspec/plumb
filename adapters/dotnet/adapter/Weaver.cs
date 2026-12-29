@@ -22,10 +22,12 @@ namespace PlumbSpec
         public static int Main(string[] args)
         {
             if (args.Length == 3 && args[0] == "cited") return Cited(args[1], args[2]);
+            if (args.Length == 2 && args[0] == "mutation-worker") return Mutation.MutationWorker.Run(args[1]);
             if (args.Length != 5 || args[0] != "plan")
             {
                 Console.Error.WriteLine("usage: PlumbSpec.Adapter plan <output> <tests> <run file> <plan>\n"
-                                        + "       PlumbSpec.Adapter cited <tests> <cited.txt>");
+                                        + "       PlumbSpec.Adapter cited <tests> <cited.txt>\n"
+                                        + "       PlumbSpec.Adapter mutation-worker <settings>");
                 return 2;
             }
             var declared = new List<string> { $"tests\t{args[2]}" };

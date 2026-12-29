@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 
 namespace PlumbSpec
@@ -67,13 +68,23 @@ namespace PlumbSpec
             Begun.GetOrAdd(name, _ => new ConcurrentQueue<Scope>()).Enqueue(scope);
         }
 
-        /// <summary>The first instruction of every production method.</summary>
-        public static void Ran()
+        /// <summary>The first instruction of every production method, naming the member it is
+        /// (<see cref="Members"/>): inside a window, the member is one the test drove.</summary>
+        public static void Ran(string member)
         {
             var scope = Current.Value;
             if (scope == null || scope.Closed) return;
             scope.Ran = true;
             if (Open.Value == null) scope.Outside = true;
+            else scope.Drove(member);
+        }
+
+        /// <summary>Just before the instruction a mutant changes: the test whose flow is here evaluated it
+        /// (dev07-2-4-ur7).</summary>
+        public static void Reached()
+        {
+            var scope = Current.Value;
+            if (scope != null && !scope.Closed) scope.Reach = true;
         }
 
         /// <summary>The first instruction of a declared entry point.</summary>
@@ -83,10 +94,11 @@ namespace PlumbSpec
             Open.Value = new Window(outer, entryPoint);
             // Only the outermost is an arrival (dev07-1-4-sr3): a door inside an open window is a room
             // the test was already in.
-            if (outer != null) { Ran(); return; }
+            if (outer != null) { Ran(entryPoint); return; }
             var scope = Current.Value;
             if (scope == null || scope.Closed) return;
             scope.Ran = true;
+            scope.Drove(entryPoint);
             scope.Through(entryPoint);
             var own = !Hopped.Value &&
                       (Environment.CurrentManagedThreadId == scope.Thread || resumed == scope);
@@ -216,7 +228,22 @@ namespace PlumbSpec
 
             private readonly object gate = new object();
             private readonly List<string> entered = new List<string>();
-            private volatile bool ran, closed;
+            private readonly SortedSet<string> drove = new SortedSet<string>(StringComparer.Ordinal);
+            private volatile bool ran, closed, reach;
+
+            /// <summary>Whether the flow evaluated the instruction a mutant changed.</summary>
+            public bool Reach { get => reach; set => reach = value; }
+
+            /// <summary>A member of production the test's flow ran inside an entry point's window.</summary>
+            public void Drove(string member)
+            {
+                lock (gate) drove.Add(member);
+            }
+
+            public IReadOnlyList<string> DroveAll()
+            {
+                lock (gate) return drove.ToArray();
+            }
 
             public bool Ran { get => ran; set => ran = value; }
 

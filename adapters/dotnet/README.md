@@ -141,7 +141,7 @@ read from what it reported: if it met no production assembly, every fact read fr
 ## Not yet
 
 Reads (`inert`), setup code run before a test's own window opens (`dev07-1-3-u08`), progress
-(`dev07-1-5`), mutation and plumb coverage.
+(`dev07-1-5`) and plumb coverage.
 
 ## Beside the artifact
 

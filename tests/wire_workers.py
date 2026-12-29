@@ -193,4 +193,98 @@ def _java_command(folder: Path) -> tuple:
             "org.plumbspec.MutationWorker", str(root / "src" / "main" / "java"), classpath)
 
 
-WORKERS = (Worker("fake", _command, _fake), Worker("python", _python_command, _python), Worker("java", _java_command, _java))
+# ---- .NET's own worker, over a real project, built by a real SDK and run by a real test host ---------------------------------
+
+DOTNET = HERE.parent / "adapters" / "dotnet"
+_DOTNET_PROJECT = HERE / "dotnet_mutation_fixture"
+_DOTNET_BUILT: dict = {}
+
+
+def _dotnet_built(configuration: str = "Debug") -> tuple:
+    """The project, built once for the whole session, and the command that starts the worker over it.
+
+    ``configuration`` is the build's: a debug build and a release build of the same source are different code, and the worker
+    is held to both.
+
+    A build is seconds and the suite is a hundred checks, so each does not build its own. What is shared is safe to share because
+    no worker writes to the project and the suite holds each to that: a worker that did would fail the check that says so.
+    """
+    if configuration in _DOTNET_BUILT:
+        return _DOTNET_BUILT[configuration]
+    import atexit
+    import tempfile
+
+    import pytest
+    from plumb import launch, runfile
+    from plumb.config import Config
+    from plumb.launch import LaunchFailed, RUN_FILE
+    from plumb.launchers import dotnet
+
+    dotnet_on_path = shutil.which("dotnet")
+    try:
+        where = dotnet._engine_platform()
+        library = dotnet._instrumenter_files(where.rid)[0]
+    except LaunchFailed:
+        where = library = None
+    if (dotnet_on_path is None or where is None or not (DOTNET / "build" / "PlumbSpec.Adapter.dll").is_file()
+            or not (DOTNET / "build" / "instrumenter" / where.rid / library).is_file()):
+        pytest.skip("the .NET worker needs `dotnet build adapters/dotnet/adapter` and `dotnet publish adapters/dotnet/instrumenter "
+                    "-r <rid> -c Release -o adapters/dotnet/build/instrumenter/<rid>` to have run")
+    os.environ.setdefault("DOTNET_ROOT", str(Path(dotnet_on_path).resolve().parent))
+    os.environ.setdefault("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
+    os.environ.setdefault("DOTNET_NOLOGO", "1")
+    if "project" not in _DOTNET_BUILT:
+        folder = Path(tempfile.mkdtemp(prefix="plumb-dotnet-wire-"))
+        atexit.register(shutil.rmtree, folder, ignore_errors=True)
+        shutil.copytree(_DOTNET_PROJECT, folder / "project", ignore=shutil.ignore_patterns("bin", "obj"))
+        _DOTNET_BUILT["project"] = folder
+    folder = _DOTNET_BUILT["project"]
+    root = folder / "project"
+    built = subprocess.run([dotnet_on_path, "build", "ShopTests/ShopTests.csproj", "-c", configuration], cwd=root,
+                           capture_output=True, text=True)
+    assert built.returncode == 0, built.stdout[-3000:]
+    (root / "plumb.toml").write_text(
+        'adapter = "dotnet"\nentry_points = ["Shop.Calc.Over", "Shop.Rules.Allowed"]\nproduction = ["Shop"]\n'
+        f'[dotnet]\ntests = "ShopTests/bin/{configuration}/net6.0/ShopTests.dll"\n')
+    config = Config.find(root)
+    work = folder / f"work-{configuration}"
+    work.mkdir()
+    tests = dotnet._dotnet_tests(config)
+    collector, variables, run_file, dotnet_path, _ = dotnet._watched(config, tests, work, lambda line: None)
+    if not variables:
+        pytest.skip("the CLR Instrumentation Engine cannot be loaded here, and a .NET mutant is applied through it")
+    command, _ = dotnet._mutation_worker(config, tests, work, collector, variables, run_file, dotnet_path)
+    _DOTNET_BUILT[configuration] = (root, command)
+    return root, command
+
+
+_DOTNET_SITES = (
+    {"kind": "comparison", "member": "Shop.Calc.Over", "file": "Shop/Calc.cs", "line": 7, "position": 0, "relation": ">"},
+    {"kind": "branch", "member": "Shop.Calc.Over", "file": "Shop/Calc.cs", "line": 7, "position": 1},
+    {"kind": "return", "member": "Shop.Calc.Over", "file": "Shop/Calc.cs", "line": 9, "position": 2, "returned": "boolean"},
+    {"kind": "return", "member": "Shop.Calc.Over", "file": "Shop/Calc.cs", "line": 11, "position": 3, "returned": "boolean"},
+    {"kind": "branch", "member": "Shop.Rules.Allowed", "file": "Shop/Rules.cs", "line": 7, "position": 0},
+    {"kind": "return", "member": "Shop.Rules.Allowed", "file": "Shop/Rules.cs", "line": 9, "position": 1, "returned": "other"},
+)
+_DOTNET_FLIP = {"id": "flip-comparison:Shop/Calc.cs:7:0", "operator": "flip-comparison", "site": _DOTNET_SITES[0],
+                "instruction": {"type": "replace_relation", "to": "<="}}
+#: ``!`` on a ``string``: a mutant C# cannot express.
+_DOTNET_UNBUILDABLE = {"id": "swap-return:Shop/Rules.cs:9:1", "operator": "swap-return", "site": _DOTNET_SITES[5],
+                       "instruction": {"type": "negate_value"}}
+
+
+def _dotnet(folder: Path) -> Fixture:
+    root, _ = _dotnet_built()
+    return Fixture(root=root, watch=("Shop/Calc.cs", "Shop/Rules.cs"), scope=("Shop.Calc.Over", "Shop.Rules.Allowed"),
+                   sites=_DOTNET_SITES, mutation=_DOTNET_FLIP, unbuildable=_DOTNET_UNBUILDABLE,
+                   notices=("ShopTests.CalcTests.OverFive", "ShopTests.CalcTests.OverSix"),
+                   passes=("ShopTests.CalcTests.Name", "ShopTests.RulesTests.Allowed"), slow="ShopTests.SlowTests.Forever",
+                   bound_ms=8000)
+
+
+def _dotnet_command(folder: Path) -> tuple:
+    return _dotnet_built()[1]
+
+
+WORKERS = (Worker("fake", _command, _fake), Worker("python", _python_command, _python), Worker("java", _java_command, _java),
+           Worker("dotnet", _dotnet_command, _dotnet))
