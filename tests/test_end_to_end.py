@@ -1474,3 +1474,23 @@ def test_a_python_run_says_where_it_has_got_to(monkeypatch, capsys, tmp_path):
     assert positions, f"the run never said where it had got to:\n{said[-1500:]}"
     assert {discovered for _, discovered in positions} == {"6"}, "out of what it discovered"
     assert any(0 < int(done) < 6 for done, _ in positions), "and while it was still running"
+
+
+@pytest.mark.proves("dev07-2-2-sr1", depth="wiring")
+def test_the_price_a_board_says_is_the_count_of_the_mutants_it_then_runs(monkeypatch, capsys, tmp_path):
+    """Driven the way a user drives it: the figure said before the pass is the number of mutants the code in scope makes, got
+    from the worker's sites and without making one of them."""
+    from pathlib import Path
+
+    from plumb.adapters.python.mutants import mutants
+
+    root = project(tmp_path, ONE_CHECKS_AND_ONE_DOES_NOT, config=OPTS_INTO_MUTATION)
+    core = next(Path(root).glob("src/*/core.py"))
+    monkeypatch.syspath_prepend(root + "/src")
+    monkeypatch.chdir(root)
+    assert cli.main(["board", "--json", "--mutation", root]) == 0
+    said = capsys.readouterr().err
+    price = next(line for line in said.splitlines() if " mutants over " in line)
+    announced = int(price.split("mutation: ")[1].split(" mutants")[0])
+    scope = ("entry", "double")
+    assert announced == len(list(mutants(core.read_text(), module=f"{core.parent.name}.core", scope=scope))) > 0, price

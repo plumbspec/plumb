@@ -15,8 +15,8 @@ from plumb.adapters.python.mutants import (
     OPERATORS,
     SWAP_RETURN,
     mutants,
-    site_count,
 )
+from plumb.adapters.python import mutation
 from plumb.adapters.python.mutation import OptIn, fill, plan, run, scope
 from plumb.adapters.python.surface import ProductionSurface
 from plumb.core.gate import PROVEN, derive
@@ -159,11 +159,11 @@ def test_only_code_that_ran_under_an_entry_point_is_mutated(tmp_path):
     _, surface, pkg = sample(tmp_path, CHECKS)
     one = plan("APP-1", ("t",), {"t": wired(pkg)}, surface)
 
-    assert one.targets and one.mutants
+    assert one.targets and one.runnable
     assert one.targets[0].qualnames == ("double", "entry"), "orphan is not among them"
 
     nothing_wired = plan("APP-1", ("t",), {"t": ()}, surface)
-    assert nothing_wired.mutants == 0, "a project with no wired code is asked nothing"
+    assert not nothing_wired.runnable and not nothing_wired.targets, "a project with no wired code is asked nothing"
 
 
 @pytest.mark.proves("dev07-2-1", depth="unit")
@@ -229,12 +229,15 @@ def test_the_cost_can_be_read_off_before_any_of_it_is_spent(tmp_path):
     """Mutation is opt-in because it is slow, not because it is optional — it finds defects a
     green suite does not. So the decision is *when*, and a caller who cannot ask "how much"
     without starting the run can only find out by starting it."""
-    _, surface, pkg = sample(tmp_path, CHECKS)
+    root, surface, pkg = sample(tmp_path, CHECKS)
     one = plan("APP-1", ("test_mut.py::test_it",), {"test_mut.py::test_it": wired(pkg)}, surface)
 
-    assert one.runnable and one.mutants > 0
-    assert one.mutants == sum(site_count(t.path.read_text(), module=t.module, scope=t.qualnames)
-                              for t in one.targets), "the estimate counts what the run will run"
+    assert one.runnable
+    with mutation._session({"APP-1": one}, root) as (session, stories):
+        priced = session.plan(stories[0]).mutants
+    # What the run will run, listed by generating each: the price is a count of these, got without generating one.
+    assert priced > 0 and priced == sum(
+        len(list(mutants(t.path.read_text(), module=t.module, scope=t.qualnames))) for t in one.targets)
 
 
 @pytest.mark.proves("dev07-2-2", depth="component")
@@ -245,13 +248,11 @@ def test_the_price_is_followed_by_what_the_run_does_to_the_working_tree(tmp_path
     adopter found out, and a `git add -A` landed during one commits mutants. The person who can act
     on that is the one reading the banner before the run starts.
     """
-    from plumb.adapters.python import mutation
-
     _, surface, pkg = sample(tmp_path, CHECKS)
     one = plan("APP-1", ("test_mut.py::test_it",), {"test_mut.py::test_it": wired(pkg)}, surface)
     said = []
 
-    mutation._announce({"APP-1": one}, tmp_path, said.append)
+    mutation._announce([one], tmp_path, said.append, distinct=1)
 
     banner = " ".join(said)
     assert "rewritten in place" in banner, "the run changes the source and does not say so"

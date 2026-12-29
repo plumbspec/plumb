@@ -92,11 +92,12 @@ def test_stories_that_scope_different_functions_of_one_file_are_each_scored_as_t
     root, surface, wired = project(tmp_path)
     plans = {"X": plan("X", (CHECKS,), {CHECKS: wired}, surface),
              "Z": plan("Z", (RUNS,), {RUNS: wired[1:]}, surface)}        # only `double`
-    assert 0 < plans["Z"].mutants < plans["X"].mutants
     alone = {sid: mutation.run(one, root) for sid, one in plans.items()}
     with mutation._session(plans, root) as (session, stories):
         assert {sid: done.mutation for sid, done in session.run(stories).items()} == alone
-        assert session.distinct(stories) == plans["X"].mutants, "Z's mutants are among X's, so the run costs X's"
+        price = {story.id: session.plan(story).mutants for story in stories}
+        assert 0 < price["Z"] < price["X"]
+        assert session.distinct(stories) == price["X"], "Z's mutants are among X's, so the run costs X's"
 
 
 def test_a_mutant_two_stories_share_is_launched_once_and_not_once_per_story(tmp_path):
@@ -123,7 +124,8 @@ def test_the_price_a_run_announces_counts_a_shared_mutant_once(tmp_path):
                                  for sid, test in (("X", CHECKS), ("Y", RUNS))})
     said = []
     fill(manifest, {CHECKS: wired, RUNS: wired}, surface, OptIn(enabled=True), root=root, report=said.append)
-    alone = plan("X", (CHECKS,), {CHECKS: wired}, surface).mutants
+    with mutation._session({"X": plan("X", (CHECKS,), {CHECKS: wired}, surface)}, root) as (session, stories):
+        alone = session.plan(stories[0]).mutants
     price = next(line for line in said if " mutants over " in line)
     assert f"mutation: {alone} mutants over 2 stories" in price, price
     assert f"{alone * 2} mutants" not in price
@@ -140,3 +142,20 @@ def test_each_story_is_told_as_it_finishes_in_the_form_the_launcher_reads(tmp_pa
     assert [line.split("]")[0].strip() + "]" for line in told] == ["[1/2]", "[2/2]"], said
     assert filled.stories["X"].mutation.killed == filled.stories["X"].mutation.total
     assert filled.stories["Y"].mutation.killed == 0
+
+
+@pytest.mark.proves("dev07-2-2-sr1", depth="component")
+def test_a_story_whose_code_holds_nothing_to_mutate_is_not_priced_run_or_scored(tmp_path):
+    """Priced by the worker's sites, so the story that drove only a function with no site in it is absent from the price and
+    carries no score — *not reported*, which is not a pass."""
+    root, surface, wired = project(tmp_path)
+    (root / "src" / Path(wired[0].split(".")[0])).joinpath("bare.py").write_text("def nothing():\n    pass\n")
+    bare = f"{wired[0].split('.')[0]}.bare:nothing"
+    manifest = Manifest(stories={sid: Story(citations=(Citation(test=test, depth="wiring", result=PASSED,
+                                                                grounding=GROUNDED),))
+                                 for sid, test in (("X", CHECKS), ("B", RUNS))})
+    said = []
+    filled = fill(manifest, {CHECKS: wired, RUNS: (bare,)}, surface, OptIn(enabled=True), root=root, report=said.append)
+    assert filled.stories["B"].mutation is None
+    assert filled.stories["X"].mutation.total > 0
+    assert any(" mutants over 1 stories" in line for line in said), said

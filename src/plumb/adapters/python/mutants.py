@@ -24,7 +24,7 @@ from plumb.core.mutate import (FLIP_COMPARISON, NEGATE_BRANCH, OPERATORS, SWAP_R
                                Returned, Site)
 
 __all__ = ["FLIP_COMPARISON", "NEGATE_BRANCH", "SWAP_RETURN", "OPERATORS", "Mutant", "StaleSite", "MODULE_SCOPE",
-           "sites", "render", "mutants", "site_count"]
+           "sites", "render", "mutants"]
 
 #: The frame name CPython gives module-level code. A test that imports production code during the
 #: traced window grounds into this, so it is a mutable scope like any other.
@@ -186,15 +186,6 @@ def mutants(source: str, *, module: str, scope: tuple[str, ...]) -> Iterator[Mut
     for one in Factory().mutations(sites(source, module=module, scope=scope, file="")):
         yield Mutant(operator=one.operator, where=one.site.member, line=one.site.line,
                      source=render(source, module=module, mutation=one))
-
-
-def site_count(source: str, *, module: str, scope: tuple[str, ...]) -> int:
-    """How many mutants :func:`mutants` would yield, for one parse instead of one per mutant.
-
-    The count is what a cost estimate is made of, and an estimate that costs as much as the run
-    it is estimating is not an estimate.
-    """
-    return len(Factory().mutations(sites(source, module=module, scope=scope, file="")))
 
 
 def _scopes(tree: ast.Module) -> Iterator[tuple[str, ast.AST]]:

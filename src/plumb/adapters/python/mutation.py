@@ -49,7 +49,6 @@ from typing import Callable
 from plumb import mutationwire
 from plumb.adapters.python import mutants as rules
 from plumb.adapters.python import outcomes as outcomes_module
-from plumb.adapters.python.mutants import site_count
 from plumb.core import mutate
 from plumb.adapters.python.surface import ProductionSurface
 from plumb.core.manifest import Manifest, Mutation, Survivor
@@ -93,18 +92,22 @@ class Plan:
     Separate from doing it because the cost is the decision. A caller that cannot ask "how much"
     without paying it can only find out by starting, and a run that takes hours is exactly the
     one nobody should start blind.
+
+    It holds what the adapter knows — the tests and the code they drove — and **no count**: how many mutants that code makes is
+    the core's, read off the sites the worker serves, so the price means the same thing on every adapter (``dev07-2-2-sr1``).
     """
 
     story: str
     tests: tuple[str, ...]
     targets: tuple[Target, ...]
-    mutants: int
     #: The production roots the targets were located under: what a worker needs to find the same members again.
     roots: tuple[Path, ...] = ()
 
     @property
     def runnable(self) -> bool:
-        return bool(self.mutants and self.tests)
+        """Whether there is anything to ask: tests to run and code they drove. Whether that code holds a site to mutate is
+        the worker's to say, once the pass is started."""
+        return bool(self.targets and self.tests)
 
 
 def scope(wired: tuple[str, ...], surface: ProductionSurface) -> tuple[Target, ...]:
@@ -146,14 +149,7 @@ def plan(story: str, tests: tuple[str, ...], wired_by_test: dict[str, tuple[str,
     to pick did not" — which is what the reader assumes it means anyway.
     """
     targets = scope(tuple(sorted({n for t in tests for n in wired_by_test.get(t, ())})), surface)
-    return Plan(
-        story=story,
-        tests=tests,
-        targets=targets,
-        mutants=sum(site_count(source_text(t.path), module=t.module, scope=t.qualnames)
-                    for t in targets),
-        roots=surface.roots,
-    )
+    return Plan(story=story, tests=tests, targets=targets, roots=surface.roots)
 
 
 def run(one: Plan, root: Path | str | None = None) -> Mutation | None:
@@ -171,12 +167,16 @@ def run(one: Plan, root: Path | str | None = None) -> Mutation | None:
     if not one.runnable:
         return None
     with _session({one.story: one}, Path(root) if root is not None else Path.cwd()) as (session, stories):
-        return session.run(stories)[one.story].mutation
+        done = session.run(stories)
+        return done[one.story].mutation if one.story in done else None
 
 
 @contextmanager
 def _session(plans: dict, at: Path):
-    """One session over every runnable story, held open for as long as the caller runs it: ``(session, stories)``.
+    """One session over every story worth asking, held open for as long as the caller runs it: ``(session, stories)``.
+
+    Worth asking is the core's reading of the worker's sites: a story whose code holds nothing to mutate is priced at none, is
+    not among the ``stories`` and so is neither run nor scored — *not reported*, which is not a pass (``dev07-3-3``).
 
     The rules, the order, the tally and the putting back are the core's (:mod:`plumb.core.mutate`); what this adapter
     brings is a **worker** in a process of its own (:mod:`plumb.adapters.python.mutationworker`), which the core speaks to
@@ -198,8 +198,9 @@ def _session(plans: dict, at: Path):
     command = (sys.executable, "-m", "plumb.adapters.python.mutationworker", *map(str, roots))
     with mutationwire.connect(command, at) as remote:
         members = sorted(dict.fromkeys(member for story in stories for member in story.scope))
-        yield mutate.Session(remote.sites(members), remote.realiser(), remote.trial(bound_ms=int(TIMEOUT_SECONDS * 1000)),
-                             can=remote.can), stories
+        session = mutate.Session(remote.sites(members), remote.realiser(),
+                                 remote.trial(bound_ms=int(TIMEOUT_SECONDS * 1000)), can=remote.can)
+        yield session, [story for story in stories if session.plan(story).runnable]
 
 
 def relative(path: Path, root: Path) -> str:
@@ -230,7 +231,7 @@ def fill(manifest: Manifest, wired_by_test: dict[str, tuple[str, ...]],
 
 
 def _filled(manifest: Manifest, plans: dict, at: Path, report, session, stories) -> Manifest:
-    _announce(plans, at, report, session.distinct(stories))
+    _announce([plans[story.id] for story in stories], at, report, session.distinct(stories))
 
     # Stories overlap: a helper is driven by the tests of thirty of them, and at one test run per mutant, building
     # its mutants thirty times is the difference between a pass somebody starts and one they abandon. A mutant several
@@ -254,8 +255,8 @@ def _filled(manifest: Manifest, plans: dict, at: Path, report, session, stories)
     })
 
 
-def _announce(plans: dict[str, Plan], root: Path | str | None,
-              report: Callable[[str], None] | None, distinct: int | None = None) -> None:
+def _announce(runnable: list[Plan], root: Path | str | None,
+              report: Callable[[str], None] | None, distinct: int) -> None:
     """Say what this will cost before it is spent, in units measured on this machine.
 
     A floor rather than a forecast, and labelled as one: it is the count times the cost of
@@ -265,9 +266,8 @@ def _announce(plans: dict[str, Plan], root: Path | str | None,
     """
     if report is None:
         return
-    # Each mutant once, however many stories scope it (``dev07-2-2-sr3``); a lone story's own count is the sum.
-    total = sum(p.mutants for p in plans.values()) if distinct is None else distinct
-    runnable = [p for p in plans.values() if p.runnable]
+    # Each mutant once, however many stories scope it (``dev07-2-2-sr3``), as the core counts them.
+    total = distinct
     if not total:
         report("mutation: nothing to mutate — no story drove code under a declared entry point")
         return

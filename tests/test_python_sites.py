@@ -180,7 +180,7 @@ def test_the_mutants_python_lists_are_the_rules_applied_to_the_sites_it_reports(
     source = "def f(a, b):\n    if a < b:\n        return a\n    return 7\n"
     listed = [(m.operator, m.where, m.line) for m in py.mutants(source, module="m", scope=("f",))]
     made = [(m.operator, m.site.member, m.site.line) for m in Factory().mutations(sites_of(source))]
-    assert listed == made and py.site_count(source, module="m", scope=("f",)) == len(made)
+    assert listed == made
 
 
 def test_the_operator_names_are_the_cores_and_not_a_second_list():
