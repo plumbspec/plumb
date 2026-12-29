@@ -84,6 +84,10 @@ public final class PlumbListener implements TestExecutionListener {
         if (id.isTest()) {
             grounding = grounding();
             groundingByTest.put(id.getUniqueId(), grounding);
+            // The window's two facts, read at the same moment and for the same reason: before the
+            // reset below, so they are this test's and not the suite's (`dev07-1-4-ur3`, `ur4`).
+            throughByTest.put(id.getUniqueId(), PlumbFlag.throughAll());
+            outsideByTest.put(id.getUniqueId(), PlumbFlag.outsideEntry());
             // Read BEFORE the reset below, which is what makes it this test's scope and not the
             // suite's. Empty on an ordinary run: the site names are only recorded while chapter 4
             // is scoping, so this costs a lookup of an empty set per test the rest of the time.
@@ -187,6 +191,12 @@ public final class PlumbListener implements TestExecutionListener {
 
     public java.util.Map<String, String> groundingByTest() { return groundingByTest; }
 
+    /** The doors each test came in through, and whether each ran production outside any of them.
+     *  Per test, like the grounding, and corrected by {@link #settle()} the same way. */
+    private final java.util.Map<String, java.util.List<String>> throughByTest =
+            new java.util.LinkedHashMap<>();
+    private final java.util.Map<String, Boolean> outsideByTest = new java.util.LinkedHashMap<>();
+
     /** What each test drove **under a declared entry point**, and nothing wider (`dev07-2-1`).
      *
      *  <p>Per test rather than per run, because that is the granularity chapter 4 mutates at: a
@@ -234,7 +244,7 @@ public final class PlumbListener implements TestExecutionListener {
                     id.getUniqueId(), cited.depth(), result, grounding,
                     cited.ref().isEmpty() ? null : cited.ref(),
                     // A story has one aspect, so @Proves names none (`dev07-3-1`, `dec1-17`).
-                    null, measuredAt, caseOf(id)));
+                    null, measuredAt, caseOf(id), windowThrough(id), windowOutside(id)));
         }
         for (Informs informed : citationsOn(id, Informs.class)) {
             manifest.add(informed.value(), new Manifest.Citation(
@@ -243,8 +253,18 @@ public final class PlumbListener implements TestExecutionListener {
                     id.getUniqueId(), "", result, grounding,
                     informed.ref().isEmpty() ? null : informed.ref(),
                     informed.about().isEmpty() ? null : informed.about(), measuredAt,
-                    caseOf(id)));
+                    caseOf(id), windowThrough(id), windowOutside(id)));
         }
+    }
+
+    /** What the test's window recorded. A test that was skipped never opened one, so there is
+     *  nothing to say about where it went — absent, never "entered none". */
+    private java.util.List<String> windowThrough(TestIdentifier id) {
+        return throughByTest.get(id.getUniqueId());
+    }
+
+    private Boolean windowOutside(TestIdentifier id) {
+        return outsideByTest.get(id.getUniqueId());
     }
 
     /** A case's name: a kind, a hyphen, and what it shows (`dev07-3-1-sr4`). */

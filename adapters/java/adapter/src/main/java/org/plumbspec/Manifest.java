@@ -69,6 +69,8 @@ public final class Manifest {
      *  with parts already has nested ids. It arrives with the annotation that cites a decision. */
     public static final class Citation {
         private final String test, depth, result, grounding, ref, about, when, kase;
+        private final List<String> through;
+        private final Boolean outside;
 
         public Citation(String test, String depth, String result, String grounding, String ref,
                         String about, String when) {
@@ -79,8 +81,18 @@ public final class Manifest {
          *  because {@code case} is a keyword; null is <em>none named</em>. */
         public Citation(String test, String depth, String result, String grounding, String ref,
                         String about, String when, String kase) {
+            this(test, depth, result, grounding, ref, about, when, kase, null, null);
+        }
+
+        /** {@code through} names the entry points the test came in through and {@code outside}
+         *  whether it also ran production no entry point reached (`dev07-1-4-ur3`, `ur4`). Null is
+         *  <em>not reported</em> for either, and is different from an empty list or false. */
+        public Citation(String test, String depth, String result, String grounding, String ref,
+                        String about, String when, String kase, List<String> through,
+                        Boolean outside) {
             this.test = test; this.depth = depth; this.result = result; this.grounding = grounding;
             this.ref = ref; this.about = about; this.when = when; this.kase = kase;
+            this.through = through; this.outside = outside;
         }
 
         public String test() { return test; }
@@ -91,6 +103,8 @@ public final class Manifest {
         public String about() { return about; }
         public String when() { return when; }
         public String kase() { return kase; }
+        public List<String> through() { return through; }
+        public Boolean outside() { return outside; }
     }
 
     /** How many mutants of a story's wired code its tests noticed (`dev07-2-4`). A score rather than
@@ -130,9 +144,13 @@ public final class Manifest {
             List<Citation> settled = new ArrayList<>();
             for (Citation c : entry.getValue()) {
                 String fact = byTest.get(c.test());
+                // Where the instrument never reached the project nothing was observed, so neither
+                // window fact is claimed: a missing observation is not an empty one.
+                boolean unobserved = PlumbListener.NOT_CHECKED.equals(fact);
                 settled.add(fact == null ? c : new Citation(
                         c.test(), c.depth(), c.result(), fact, c.ref(), c.about(), c.when(),
-                        c.kase()));
+                        c.kase(), unobserved ? null : c.through(),
+                        unobserved ? null : c.outside()));
             }
             entry.setValue(settled);
         }
@@ -175,6 +193,9 @@ public final class Manifest {
                    .append(", \"about\": ").append(c.about() == null ? "null" : quote(c.about()))
                    .append(", \"when\": ").append(c.when() == null ? "null" : quote(c.when()))
                    .append(", \"case\": ").append(c.kase() == null ? "null" : quote(c.kase()))
+                   .append(", \"entered_through\": ").append(list(c.through()))
+                   .append(", \"reached_outside_entry\": ")
+                   .append(c.outside() == null ? "null" : c.outside() ? "true" : "false")
                    // On the fact, never the document (`dev07-3-2`): a board may carry this adapter's
                    // measurements beside another's, and two facts are comparable only when the
                    // same kind of observer produced them (`dev07-3-1`).
@@ -202,6 +223,14 @@ public final class Manifest {
         Files.createDirectories(path.toAbsolutePath().getParent());
         Text.write(path, toJson());
         return path;
+    }
+
+    /** A JSON array of strings, or {@code null} where nothing was reported. */
+    private static String list(List<String> each) {
+        if (each == null) return "null";
+        StringBuilder out = new StringBuilder("[");
+        for (int i = 0; i < each.size(); i++) out.append(i == 0 ? "" : ", ").append(quote(each.get(i)));
+        return out.append("]").toString();
     }
 
     private static String quote(String raw) {

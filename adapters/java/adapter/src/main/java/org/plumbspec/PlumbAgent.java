@@ -41,6 +41,7 @@ public final class PlumbAgent {
         boolean scoping = modes.contains("scope");
         boolean edges = modes.contains("edges");
         PlumbFlag.surface = !production.isEmpty();
+        PlumbFlag.doors = !entryPoints.isEmpty();
         // The same declaration the weaver gets, matched against what a read names (`dev07-4-2`).
         PlumbFlag.declareProduction(production.toArray(new String[0]));
         PlumbFlag.armed = true;

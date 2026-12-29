@@ -54,9 +54,15 @@ here.
 One process. The suite runs with a `java.lang.instrument` agent loaded, which weaves probes into
 classes as they load; the listener writes the manifest. The production code reports its own
 execution rather than being watched from outside, and only what the questions need is woven: a
-one-store flag in each production method, a probe on each declared entry point (which test's
-window it opened, and on which thread), the read primitives, and a short fixed list of dispatch
-primitives.
+one-store flag in each production method (a call instead, once an entry point is declared, so it
+can tell whether a window was open), a probe on each declared entry point (which test's window it
+opened, which entry point it was, and on which thread), the read primitives, and a short fixed list
+of dispatch primitives.
+
+Beside its grounding, each citation names the outermost entry points the test's work came in
+through (`entered_through`, `dev07-1-4-ur3`) and says whether it also ran production with no window
+open (`reached_outside_entry`, `ur4`); where the agent reached none of your classes, both are
+`null`, not reported.
 
 Entry points are declared in `plumb.toml`, in Java's own spelling (`dev07-1-3`):
 

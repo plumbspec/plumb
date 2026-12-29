@@ -17,7 +17,7 @@ import java.util.List;
  * and access:
  *
  * <pre>
- *     entered();
+ *     entered("Class#foo");
  *     try { return foo$plumb$orig(args); } finally { left(); }
  * </pre>
  *
@@ -84,7 +84,7 @@ final class Wrapper {
         String returns = returnType(m.descriptor);
 
         ByteArrayOutputStream code = new ByteArrayOutputStream();
-        Advice.signal("entered").emit(code, pool);                       // 3 bytes
+        Advice.report("entered", Name.of(owner.replace('/', '.'), m.name)).emit(code, pool);
         int tryStart = code.size();
 
         int slot = isStatic ? 0 : 1;

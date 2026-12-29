@@ -2,6 +2,24 @@
 
 What each release gives you, and what to change to take it.
 
+## Unreleased — a Java run names the entry point a test came in through
+
+A Java citation now says which door the test entered and whether it also ran past it, as Python and .NET citations already did.
+
+**`entered_through`** names the entry points the test's work came in through, outermost only, in the order first used, in Java's
+own spelling (`App#handleRequest`). A door reached inside another is not named, so declaring one more entry point never rewrites
+the fact for a test that did not change. Work the test handed to a pool still names the door it arrived at.
+
+**`reached_outside_entry`** is `true` when the test ran production code with no entry point's window open: before it was entered,
+or after it returned. A thread the test's window started counts as inside it. Where no entry point is declared there is no window
+to be outside of, and the answer is whether production ran at all. Where the agent reached none of your classes, both facts are
+`null`, not reported.
+
+- an entry point is now wrapped on every run, as it was only while `--mutation` scoped: the window has to close when the door
+  returns, or code run after it would count as inside. Entry points are the few you declared.
+- with an entry point declared, a production method makes one call where it made one store. A static initializer keeps the store:
+  the JVM runs it once, for whichever test first loads the class, so it never counts as running outside.
+
 ## Unreleased — .NET draws the call graph and reports `inert`
 
 A .NET run now says two things Python and Java runs already said.

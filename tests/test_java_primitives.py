@@ -238,3 +238,138 @@ def test_what_a_handler_reports_is_drawn_from_what_was_asked_in_the_order_it_was
             _run(tmp_path, "ServerCheck", _SERVER, "".join(json.dumps(r) + "\n" for r in requests)).splitlines()]
     trial = next(message for message in said if message["id"] == 4)["result"]
     assert trial == {"noticed": ["a", "b"], "unfinished": ["a"], "unstarted": [], "reached": ["b"]}
+
+
+# ---- the window's two facts -----------------------------------------------------------------------------------------------
+
+_WINDOW = '''package org.plumbspec;
+import java.util.*;
+public class WindowCheck {
+    static void say(String what) {
+        System.out.println(what + " " + PlumbFlag.throughAll() + " " + PlumbFlag.outsideEntry());
+    }
+    public static void main(String[] a) throws Exception {
+        PlumbFlag.doors = true;
+
+        PlumbFlag.reset(); PlumbFlag.entered("A"); PlumbFlag.entered("B"); PlumbFlag.touched();
+        PlumbFlag.left(); PlumbFlag.left(); say("nested");
+
+        PlumbFlag.reset(); PlumbFlag.entered("B"); PlumbFlag.left();
+        PlumbFlag.entered("A"); PlumbFlag.left(); PlumbFlag.entered("B"); PlumbFlag.left(); say("each-once-in-order");
+
+        PlumbFlag.reset(); PlumbFlag.entered("A"); PlumbFlag.touched(); PlumbFlag.left(); say("inside");
+        PlumbFlag.touched(); say("after-it-closed");
+
+        PlumbFlag.reset(); PlumbFlag.touched(); say("no-door");
+
+        PlumbFlag.reset(); PlumbFlag.carried(); PlumbFlag.touched(); PlumbFlag.entered("A");
+        PlumbFlag.left(); PlumbFlag.released(); say("carried");
+
+        PlumbFlag.reset(); PlumbFlag.entered("A"); PlumbFlag.wired("S#m"); PlumbFlag.left();
+        PlumbFlag.wired("S#n"); say("wired");
+
+        PlumbFlag.reset(); PlumbFlag.entered("A");
+        final Thread started = new Thread(new Runnable() { public void run() { PlumbFlag.touched(); } });
+        PlumbFlag.handoffTo(started); started.start(); started.join(); PlumbFlag.left(); say("started-inside");
+
+        PlumbFlag.reset(); final Thread stray = new Thread(new Runnable() { public void run() { PlumbFlag.touched(); } });
+        stray.start(); stray.join(); say("started-outside");
+
+        PlumbFlag.reset(); PlumbFlag.entered("A"); PlumbFlag.left(); PlumbFlag.touched(); PlumbFlag.reset(); say("reset");
+
+        PlumbFlag.doors = false;
+        PlumbFlag.reset(); say("bare-nothing-ran");
+        PlumbFlag.ran = true; say("bare-ran");
+    }
+}
+'''
+
+
+@needs_adapter
+@pytest.mark.proves("dev07-1-4", depth="unit")
+def test_the_window_names_the_outermost_doors_and_says_when_production_ran_outside_them(tmp_path):
+    """`ur3` and `ur4` held at the primitive, apart from any weave (`dev07-1-4`).
+
+    One door is named when it is the first on a thread's own stack, however many are opened inside
+    it, so declaring another door never rewrites the fact for a test that did not change. A window
+    carried here from the thread that sent the work does not hide the door the work came in
+    through. Production run once the door has returned is outside it; production run on a thread
+    the window started is inside. Where no door is declared there is no window to be outside of,
+    and the answer is only whether production ran.
+    """
+    said = {line.split(" ", 1)[0]: line.split(" ", 1)[1]
+            for line in _run(tmp_path, "WindowCheck", _WINDOW).splitlines()}
+    assert said == {
+        "nested": "[A] false",
+        "each-once-in-order": "[B, A] false",
+        "inside": "[A] false",
+        "after-it-closed": "[A] true",
+        "no-door": "[] true",
+        "carried": "[A] false",
+        "wired": "[A] true",
+        "started-inside": "[A] false",
+        "started-outside": "[] true",
+        "reset": "[] false",
+        "bare-nothing-ran": "[] false",
+        "bare-ran": "[] true",
+    }
+
+
+_WITHHELD = '''package org.plumbspec;
+import java.util.*;
+public class WithheldCheck {
+    public static void main(String[] a) {
+        Manifest m = new Manifest();
+        m.add("S-1", new Manifest.Citation("t1", "unit", "passed", "grounded", null, null, "now", null,
+                Arrays.asList("A#door"), Boolean.TRUE));
+        m.add("S-1", new Manifest.Citation("t2", "unit", "passed", "ungrounded", null, null, "now", null,
+                Arrays.asList("A#door"), Boolean.TRUE));
+        Map<String, String> unobserved = new HashMap<String, String>();
+        unobserved.put("t1", "not-checked");
+        m.ground(unobserved);
+        for (String line : m.toJson().split("\\n"))
+            if (line.contains("\\"test\\"")) System.out.println(line.trim());
+    }
+}
+'''
+
+
+@needs_adapter
+@pytest.mark.proves("dev07-1-4", depth="unit")
+def test_the_window_facts_are_withheld_for_a_test_nothing_was_watching_and_kept_for_the_rest(tmp_path):
+    """Where the agent reached none of the project nothing was observed, so neither fact is
+    claimed (`dev07-1-4-ur3`, `ur4`): a missing observation is not an empty one. A test the run
+    did watch keeps what it recorded, and the document says so in the two keys the contract names.
+    """
+    said = _run(tmp_path, "WithheldCheck", _WITHHELD).splitlines()
+    withheld = next(line for line in said if '"test": "t1"' in line)
+    kept = next(line for line in said if '"test": "t2"' in line)
+    assert '"grounding": "not-checked"' in withheld
+    assert '"entered_through": null, "reached_outside_entry": null' in withheld
+    assert '"entered_through": ["A#door"], "reached_outside_entry": true' in kept
+
+
+_NAMED = '''package org.plumbspec;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+public class NamedCheck {
+    public static void main(String[] a) {
+        // A constructor cannot be wrapped, so its entry advice is the prologue and not the wrapper.
+        Pointcut where = new Pointcut(Arrays.asList("App"), Arrays.<String>asList(),
+                Arrays.asList("App#<init>"), false, false);
+        Advice advice = where.entering("App", "<init>");
+        Constants pool = new Constants(10);
+        advice.emit(new ByteArrayOutputStream(), pool);
+        System.out.println(new String(pool.appended(), StandardCharsets.ISO_8859_1).contains("App#<init>"));
+    }
+}
+'''
+
+
+@needs_adapter
+@pytest.mark.proves("dev07-1-4", depth="unit")
+def test_an_entry_point_that_cannot_be_wrapped_still_names_itself_when_it_is_entered(tmp_path):
+    """The wrapper carries the name for an entry point it can wrap; a declared constructor cannot
+    be, and its prologue has to say which door it is (`dev07-1-4-ur3`)."""
+    assert _run(tmp_path, "NamedCheck", _NAMED).strip() == "true"

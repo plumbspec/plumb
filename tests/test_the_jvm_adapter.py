@@ -318,7 +318,8 @@ def test_a_java_board_scores_each_story_through_the_worker_the_core_speaks_to(mu
     """
     scored = {sid: (s["mutation"]["killed"], s["mutation"]["killed"] + s["mutation"]["survived"])
               for sid, s in mutated["stories"].items() if s.get("mutation")}
-    assert scored == {"APP-1": (4, 12), "APP-2": (4, 12), "APP-5": (0, 12), "APP-6": (4, 12)}
+    assert scored == {"APP-1": (4, 12), "APP-2": (4, 12), "APP-5": (0, 12), "APP-6": (4, 12),
+                      "APP-7": (4, 12)}
     assert "skipped (would not compile): swap-return @ App#ready:48" in mutated["out"]
     assert "1 mutant would not compile and is not counted in any story's total" in mutated["out"]
 
@@ -691,6 +692,7 @@ def test_the_reference_project_boards_the_way_it_is_built_to(mutated):
         "APP-4": "proven",                        # structural: inspects, runs nothing
         "APP-5": "proven",                        # drives the entry point without checking it
         "APP-6": "proven",                        # one row per case, each through the entry point
+        "APP-7": "proven",                        # grounds as APP-1 does, then runs past the door
         "CM-101": "unproven",
         # Declared structural, and its test asserts `"plumb".length() == 5` — it reads the
         # artifact no more than it runs it. It was PROVEN here until the JVM adapter learned to
@@ -783,6 +785,47 @@ def test_the_window_closes_when_the_entry_point_throws(mutated):
     assert "App#orphan" not in throwing, (
         "code called AFTER the entry point threw was recorded as having run under it — the "
         "`finally` did not run, and from here every call on this thread joins the same open window")
+
+
+@pytest.fixture(scope="module")
+def written():
+    """The manifest one plain board over the reference project wrote, read straight after it.
+
+    Read at once rather than found later: every board writes a manifest of its own, and the one
+    that is "last" depends on which fixture ran after this one.
+    """
+    done = subprocess.run(
+        [sys.executable, "-m", "plumb.cli", "board", "--json", "--project", str(JAVA)],
+        capture_output=True, text=True, cwd=REPO, timeout=900,
+        env={**os.environ, "PYTHONPATH": str(REPO / "src")})
+    assert done.returncode == 0, done.stderr[-3000:]
+    return json.loads((_work() / "manifest.json").read_text())
+
+
+@needs_jvm
+@pytest.mark.proves("dev07-1-4", depth="component")
+def test_a_test_names_the_door_it_came_in_through_and_whether_it_ran_past_it(written):
+    """The entry points a test entered, outermost (`dev07-1-4-ur3`), and whether it also ran
+    production no entry point reaches (`ur4`) — both read inside the process, as the grounding is.
+
+    Three different truths, each from a sample test whose shape is the point of it:
+    `drivesTheEntryPointDirectly` comes in at the door and stays inside it; the pool test hands the
+    door to a thread that already existed, and the door is still named (the window travels with
+    the task); `exercisesCodeNoEntryPointReaches` enters no door and runs production anyway, so it
+    names none and says it ran outside.
+    """
+    seen = {sid: (c["grounding"], c.get("entered_through"), c.get("reached_outside_entry"))
+            for sid, s in written["stories"].items() for c in s["citations"]}
+    door = ["App#handleRequest"]
+    expected = {
+        "APP-1": ("grounded", door, False),
+        "APP-2": ("dispatched", door, False),
+        "APP-3": ("ungrounded", [], True),
+        "APP-5": ("grounded", door, False),
+        # Back out through the door and then on: the window closed when the entry point returned.
+        "APP-7": ("grounded", door, True),
+    }
+    assert {sid: seen.get(sid) for sid in expected} == expected
 
 
 @needs_jvm

@@ -27,6 +27,16 @@ class GroundingTest {
     }
 
     @Test
+    @Proves(value = "APP-7", depth = "wiring")
+    void goesOnPastTheEntryPointAfterItHasReturned() {
+        // Grounds as APP-1 does, and then runs production no entry point reaches — after the door
+        // has closed, so the window being open at the time is not what puts it inside. The board
+        // says so (`grounding.reached-outside`) rather than letting one call vouch for both.
+        assert App.handleRequest(2) == 4;
+        assert App.orphan(2) == 3;
+    }
+
+    @Test
     void closesTheWindowWhenTheEntryPointThrows() {
         // Cites nothing on purpose: what it demonstrates is a property of the instrument, not of a
         // story, and a citation here would put the instrument's own behaviour on the board.

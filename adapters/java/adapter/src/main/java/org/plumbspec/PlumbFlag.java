@@ -100,9 +100,13 @@ public final class PlumbFlag {
     //  subclass is the ordinary way to write this and it is the way that breaks.
     private static final ThreadLocal<int[]> depth = new ThreadLocal<int[]>();
 
+    /** Two counts, because the two questions differ. Slot 0 is how deep in an open window this
+     *  thread is, a carried one included. Slot 1 is how many declared entry points are on this
+     *  thread's own stack, and is what says a door was entered from outside any other: a window
+     *  carried here from the thread that sent the work is not a door the work came in through. */
     private static int[] here() {
         int[] held = depth.get();
-        if (held == null) { held = new int[1]; depth.set(held); }
+        if (held == null) { held = new int[2]; depth.set(held); }
         return held;
     }
 
@@ -123,10 +127,30 @@ public final class PlumbFlag {
     private static final java.util.Map<Thread, Boolean> started =
             new java.util.concurrent.ConcurrentHashMap<Thread, Boolean>();
 
-    /** Called on entering a declared entry point. */
-    public static void entered() {
+    /** The declared entry points this window came in through, outermost only, in the order they
+     *  were first used (`dev07-1-4-ur3`). A synchronized set because the work a test hands to a
+     *  pool arrives on other threads, and no inner class or lambda because of the note above. */
+    private static final java.util.Set<String> through =
+            java.util.Collections.synchronizedSet(new java.util.LinkedHashSet<String>());
+
+    /** Production code ran with no window open on its thread (`dev07-1-4-ur4`). */
+    private static volatile boolean outside;
+
+    /** Whether an entry point was declared. Without one no window ever opens, and the answer to
+     *  "did production run outside it" is only whether production ran. Set once, at premain. */
+    public static volatile boolean doors;
+
+    /** Called on entering a declared entry point, naming it.
+     *
+     *  <p>Only the outermost on this thread's own stack is named, so declaring another entry point
+     *  never rewrites the fact for a test that did not change: a door reached along the way is a
+     *  room the test was already in. */
+    public static void entered(String entryPoint) {
         entered.add(Thread.currentThread().getId());
-        here()[0]++;
+        int[] held = here();
+        if (held[1] == 0) through.add(entryPoint);
+        held[0]++;
+        held[1]++;
     }
 
     /** Called on leaving one, by whichever path — returned or threw.
@@ -136,6 +160,17 @@ public final class PlumbFlag {
     public static void left() {
         int[] held = here();
         if (held[0] > 0) held[0]--;
+        if (held[1] > 0) held[1]--;
+    }
+
+    /** Called from an instrumented production method in an ordinary run, once a door is declared.
+     *
+     *  <p>The store a bare run pays is replaced by this call only where there is a door to be
+     *  outside of: it does what the store did and also asks whether a window is open here. A thread
+     *  this window started counts as inside it, as it does for what `wired` records. */
+    public static void touched() {
+        ran = true;
+        if (here()[0] == 0 && !started.containsKey(Thread.currentThread())) outside = true;
     }
 
     /** Production methods that ran while an entry point was on this thread's stack (`dev07-2-1`).
@@ -151,6 +186,20 @@ public final class PlumbFlag {
     public static void wired(String site) {
         ran = true;
         if (here()[0] > 0 || started.containsKey(Thread.currentThread())) wired.add(site);
+        else outside = true;
+    }
+
+    /** The entry points this test's work came in through, outermost, first used first. */
+    public static java.util.List<String> throughAll() {
+        synchronized (through) { return new java.util.ArrayList<String>(through); }
+    }
+
+    /** Did production run where no entry point's window was open?
+     *
+     *  <p>Where no door was declared there is no window to be outside of, so this is only whether
+     *  production ran at all — the answer the other adapters give for a project with none. */
+    public static boolean outsideEntry() {
+        return doors ? outside : ran;
     }
 
     /** Called on `Thread.start`, naming the thread being started (`dev07-1-4`).
@@ -349,6 +398,10 @@ public final class PlumbFlag {
         entered.clear();
         wired.clear();
         started.clear();
-        here()[0] = 0;
+        through.clear();
+        outside = false;
+        int[] held = here();
+        held[0] = 0;
+        held[1] = 0;
     }
 }

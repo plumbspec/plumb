@@ -169,7 +169,8 @@ final class Pointcut {
         // Both, when it is both. `entered` first: `wired` records only while the window is open,
         // and a front door that opened the window after reporting itself would report itself into
         // the previous test's scope.
-        return Advice.and(Advice.signal("entered"), surface);
+        // Named, because which door was entered is a fact the manifest carries (`dev07-1-4-ur3`).
+        return Advice.and(Advice.report("entered", Name.of(className, methodName)), surface);
     }
 
     /**
@@ -184,20 +185,30 @@ final class Pointcut {
      */
     Advice onSurface(String className, String methodName) {
         if (!inSurface(className)) return null;
-        return scoping ? Advice.report("wired", Name.of(className, methodName))
-                       : Advice.flag("ran");
+        if (scoping) return Advice.report("wired", Name.of(className, methodName));
+        // The bare store is the cheapest thing observable, and it cannot say whether a window was
+        // open. Only where a door is declared is there a window to be outside of, so only there
+        // does a production method pay for a call instead (`dev07-1-4-ur4`).
+        //
+        // A static initializer is the exception: the JVM runs it once, on whichever thread first
+        // touches the class, so which test is charged with it depends on the order the tests ran
+        // in. It is production code that ran and says so, but a fact about where a test went must
+        // not change because another test happened to load the class first.
+        if (entryPoints.isEmpty() || "<clinit>".equals(methodName)) return Advice.flag("ran");
+        return Advice.signal("touched");
     }
 
     /**
      * Whether leaving this method is a join point too.
      *
-     * <p>Only entry points, and only while scoping. Chapter 4 mutates what a test drove <em>under</em>
-     * an entry point (`dev07-2-1`), so the window has to close as well as open — and closing it is the
-     * expensive half to weave, so nothing pays for it that does not need it. Grounding never does:
-     * that an entry point was reached is answered by arriving.
+     * <p>Only entry points, which are the declared few. Chapter 4 mutates what a test drove
+     * <em>under</em> an entry point (`dev07-2-1`), and the report of production run <em>outside</em>
+     * one (`dev07-1-4-ur4`) needs the window to close as well as open — code a test runs after the
+     * door has returned is not under it. Closing is the expensive half to weave, which is why only
+     * the entry points pay for it. Grounding alone never needed it: arriving answers that.
      */
     boolean leaving(String className, String methodName) {
-        return scoping && entryPointsOn(className).contains(methodName);
+        return entryPointsOn(className).contains(methodName);
     }
 
     boolean inSurface(String name) {
