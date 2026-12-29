@@ -2,6 +2,19 @@
 
 What each release gives you, and what to change to take it.
 
+## Unreleased — a board of a suite that runs over several processes
+
+A project that runs its suite under `pytest-xdist` (`-n auto` in its options, or `-n 4` after `--`) now gets the board it would get
+in one process. Until now the board traced the process it ran in, which under xdist ran none of the tests, so the board came out
+empty, with every story unproven.
+
+Each worker observes the tests it runs with the declaration the board was given, and sends what it saw — claims, outcomes,
+grounding, entry points, edges — back to the process that makes the board, which joins them before anything is derived. This
+project's own board went from 561s in one process to 190s over four, with the same 46 proven.
+
+A worker that ends without sending what it saw fails the observation and names itself: a board made of the rest would read as
+the whole of one. A project without xdist installed is run exactly as before.
+
 ## Unreleased — a Java run names the entry point a test came in through
 
 A Java citation now says which door the test entered and whether it also ran past it, as Python and .NET citations already did.

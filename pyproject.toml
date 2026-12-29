@@ -71,7 +71,7 @@ where = ["src"]
 testpaths = ["spec", "tests"]
 pythonpath = ["spec", "src", "."]
 # The suite is spread over the cores, each file (and each worker of the shared matrices) on one process: `tests/conftest.py` names
-# the groups. `-n 0` is one process, for a debugger, and for `plumb board`, which traces the process it runs in.
+# the groups. `-n 0` is one process, for a debugger.
 addopts = "-n auto --dist loadgroup"
 markers = [
     "proves(id, depth, ref): an implementation test citing the gold-spec story it proves, at a depth — e.g. @pytest.mark.proves('dev07-4-2', depth='wiring'). `ref` is optional and is the consumer's own external key (dev07-3-1); Plumb never mints or parses it.",

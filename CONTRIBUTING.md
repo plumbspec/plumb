@@ -15,8 +15,10 @@ takes about a minute and a half; `pytest -n 0` is one process, for a debugger.
 `tests/conftest.py` names the groups: a file each, and for the files that hold one check for every worker, a worker each. A new
 file needs nothing; a new test of a kind that runs a pass is in the `mutation` category by what it is, decided in the same place.
 
-**`plumb board` is one process, whatever the options say.** It traces the process it runs in, so the board of this project is
-`plumb board -- -n 0`. CI runs that one.
+**`plumb board` is spread the same way, and says what the suite says.** Each worker observes the tests it runs and hands what it saw
+to the process that makes the board, so the board of this project is `plumb board`: about three minutes on four cores, the same
+46 proven as one process gives. `plumb board -- -n 0` is the one-process board, and it is what to reach for when a worker is
+what you are debugging.
 
 **The install is required.** `plumb series` is a module, mounted through the `plumb.modules` entry
 point, and entry points are read from installed distribution metadata — so a bare checkout on

@@ -1,6 +1,6 @@
 # dev07 · run plumb — the proving pipeline
 
-**Last updated** 2026-12-28 v19
+**Last updated** 2026-12-29 v20
 
 A sub-flow of [A developer's workflow](developer-day.md). Entered from `dev06 · do the work`,
 carrying the configuration, the annotations and the working tree, and entered again from
@@ -67,6 +67,8 @@ Drills down into [dev07-1 · run the suite under observation](dev07-1-run-the-su
 | dev07-1-inf11 | Out | `run_condition` | optional | derived |
 
 #### User Requirements
+  * dev07-1-ur1 - a suite that runs across several processes is observed as it is run: the board is the one the
+    same suite gives in one process, and is made in the time the suite takes spread out
 
 #### System Requirements
   * dev07-1-sr1 - observing is the adapter's, in the language's own tooling
@@ -77,6 +79,9 @@ Drills down into [dev07-1 · run the suite under observation](dev07-1-run-the-su
     apart from the core
   * dev07-1-sr4 - a project folder that is not there fails the launch before anything runs, and
     the refusal names it — never a verdict, and never a traceback
+  * dev07-1-sr5 - each process observes the tests it runs and sends what it saw to the one that makes the board,
+    which joins them before anything is derived; a process that ends without sending is named and fails the
+    observation — never a smaller board that reads as the whole of one
 
 #### Non-Functional Requirements
 

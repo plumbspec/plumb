@@ -27,6 +27,7 @@ import pytest
 
 from plumb.adapters.python.archetypes import archetype_of
 from plumb.adapters.python.grounding import fact
+from plumb.adapters.python import spread
 from plumb.adapters.python.mutation import RECOVERED, OptIn, fill, restore
 from plumb.core.manifest import (
     FAILED,
@@ -152,6 +153,8 @@ class PlumbAdapter:
     finished: int = 0
     #: How many tests will run, once collection and `-k`/`-m` deselection have both happened.
     to_run: int = 0
+    #: The processes that ended without saying what they saw, when the suite is spread over several (`dev07-1-sr5`).
+    lost: list = field(default_factory=list)
 
     # ---- pytest hooks -------------------------------------------------------------------
 
@@ -280,6 +283,45 @@ class PlumbAdapter:
         self.outcomes[report.nodeid] = _worse(
             self.outcomes.get(report.nodeid), _normalize(report)
         )
+
+    # ---- spread over several processes (`dev07-1-sr5`) ---------------------------------
+
+    @classmethod
+    def for_worker(cls, sent: dict) -> "PlumbAdapter":
+        """The observer a worker runs, from what the controller sent it."""
+        return cls(surface=ProductionSurface.of(*sent["roots"], entry_points=tuple(sent["entry_points"])),
+                   marker=sent["marker"])
+
+    def pytest_sessionfinish(self, session) -> None:
+        """On a worker, say what it saw: pytest-xdist carries what is put here to the process that makes the board."""
+        output = getattr(session.config, "workeroutput", None)
+        if output is not None:
+            output["plumb"] = self.share()
+
+    def share(self) -> dict:
+        """What this process saw, as plain data a worker can send."""
+        return {
+            "claims": {node: [list(claim) for claim in claims] for node, claims in self.claims.items()},
+            "outcomes": dict(self.outcomes), "grounding": dict(self.grounding),
+            "reached_outside": dict(self.reached_outside),
+            "entered_through": {node: list(doors) for node, doors in self.entered_through.items()},
+            "wired": {node: list(sites) for node, sites in self.wired.items()},
+            "edges": sorted(self.edges), "observed": self.observed, "foreign": sorted(self.foreign),
+        }
+
+    def merge(self, sent: dict) -> None:
+        """Join what another process saw. Each process collects every test and runs some, so what is about the whole
+        suite is the same from all of them and what is about a test is from the one that ran it."""
+        self.claims.update({node: [tuple(claim) for claim in claims] for node, claims in sent["claims"].items()})
+        self.outcomes.update(sent["outcomes"])
+        self.grounding.update(sent["grounding"])
+        self.reached_outside.update(sent["reached_outside"])
+        self.entered_through.update({node: tuple(doors) for node, doors in sent["entered_through"].items()})
+        self.wired.update({node: tuple(sites) for node, sites in sent["wired"].items()})
+        self.edges.update(tuple(edge) for edge in sent["edges"])
+        self.foreign.update(sent["foreign"])
+        if sent["observed"] is not None:
+            self.observed = sent["observed"]
 
     # ---- the product --------------------------------------------------------------------
 
@@ -417,7 +459,20 @@ def collect(args: list[str] | None = None,
         report(RECOVERED.format(path=recovered))
     adapter = PlumbAdapter(surface=surface or ProductionSurface.of(), marker=marker,
                            progress_to=progress_to)
-    status = pytest.main(list(args or []), plugins=[adapter])
+    plugins = [adapter]
+    run = list(args or [])
+    if spread.available():
+        # A suite spread over several processes is observed in each of them (`dev07-1-sr5`). The controller is only
+        # registered where xdist is, because its hooks are xdist's and pytest refuses a hook it does not know.
+        plugins.append(spread.Controller(adapter))
+        run += ["-p", spread.WORKER]
+    with spread.workers_can_import_plumb():
+        status = pytest.main(run, plugins=plugins)
+    if adapter.lost:
+        raise SuiteAborted(
+            f"{len(adapter.lost)} of the processes running the tests ended without saying what they saw "
+            f"({', '.join(adapter.lost)}), so the tests they ran have no facts and a board made of the rest would read as the "
+            f"whole of one.\n  Fix the run first; the runner's own output above says why.")
     if status in ABORTED:
         # The runner never finished looking, so its count is of what it had reached rather than
         # of what it saw — and a partial count is the one thing `dev07-3-2` says must not be
