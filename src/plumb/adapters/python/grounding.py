@@ -38,7 +38,7 @@ def fact(trace: Trace, surface: ProductionSurface) -> str:
         # are different answers and only one of them is `inert`; reporting inert here would hand
         # every structural story a free pass on a project that declared nothing at all.
         return NOT_CHECKED
-    if not trace.executed:
+    if not trace.executed and not trace.entered_through:
         # `inert` is a positive claim about the whole program, and this tracer is per-thread. With
         # other threads live, an empty call tree means "nothing ran *here*" — a different and much
         # weaker statement (`dev07-1-4`). Saying `inert` anyway would hand a passing grade to a

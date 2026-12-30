@@ -2,6 +2,22 @@
 
 What each release gives you, and what to change to take it.
 
+## Unreleased — a front door entered on another thread or in another process is the test's
+
+A test that sends a request to a server, or starts a process that runs your command, used to read as having run nothing
+that mattered: the tracer follows the test's own thread, so the door being entered somewhere else was invisible. It is
+credited now. A door entered by anything the run started — a thread that was already running, a process the test
+started, a process that process started — while a test is running grounds that test and is named in its `entered_through`,
+and only the entry is carried, so what the other side ran beyond it is not read as unreachable code the test touched.
+
+What this asks of a project is to declare every way in. `entry_points` was always a list; a request handler is a way in
+the same as `main` is, and a method is written `module:Class.method`. A server whose tests send it real requests had been
+reading `UNPROVEN` because only its `main` was declared. A process that ends after the test does is credited to nobody.
+This needs Python 3.12 or later on the project's own runtime, and on an older one the fact is what it was.
+
+Plumb's own board: the seven stories that were refuted for claiming a wired depth their tests reached only through a server's
+thread or a process they started no longer are, and a board takes no longer than it did.
+
 ## Unreleased — a board of a suite that runs over several processes
 
 A project that runs its suite under `pytest-xdist` (`-n auto` in its options, or `-n 4` after `--`) now gets the board it would get

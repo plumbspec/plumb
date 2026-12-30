@@ -172,13 +172,16 @@ def test_a_per_thread_tracer_may_not_claim_inert_while_threads_are_unaccounted_f
 
     # A thread that predates the window and takes its work off a queue: nothing marks the hand-off,
     # so nothing can follow it (`dev07-1-3-u04`). A pool's queued task is followed (`dev07-1-4-sr5`),
-    # so it is no longer the work that escapes.
+    # so it is no longer the work that escapes. The work is **not** a door: one entered there is
+    # credited to the window (`dev07-1-4-ur9`) and the test would read `grounded`, which is the right
+    # answer to a different question than the one this asks — whether work that went somewhere
+    # unwatched may be called `inert`.
     work, done = queue.Queue(), queue.Queue()
     worker = threading.Thread(target=lambda: done.put(work.get()()), daemon=True)
     worker.start()
     try:
         with tracing(surface) as recorder:
-            work.put(lambda: sample_project.handle_request(1))
+            work.put(lambda: sample_project.orphan(1))
             done.get(timeout=10)
         observed = fact(recorder.sealed(), surface)
     finally:

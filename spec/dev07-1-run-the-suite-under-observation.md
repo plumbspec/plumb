@@ -1,6 +1,6 @@
 # dev07-1 · run the suite under observation
 
-**Last updated** 2026-12-11 v16
+**Last updated** 2026-12-30 v17
 
 A sub-flow of [dev07 · run plumb](dev07-run-plumb.md). Entered when plumb is run, carrying the
 configuration, the annotations and the working tree. Exits to `dev07-3 · collect what the run
@@ -291,6 +291,10 @@ flowchart TD
     matches one name exactly — a class on the JVM, an assembly on .NET — because a pattern meant
     for a package or a family of assemblies and written as a name is a surface of nothing, and the
     reader looking for it in their build layout has looked in the wrong place
+  * dev07-1-4-ur9 - an entry point entered by anything the run started, on any thread or in any
+    process, while a test's window is open is credited to that test and named as if the test had
+    called it: a request served on another thread, or by a process the test started, grounds the
+    test, because a process hand-off is an entry point and not an absence
 
 #### System Requirements
   * dev07-1-4-sr1 - `grounded` is read from the window, kept as dev07-1-3-sr05 keeps it:
@@ -306,6 +310,15 @@ flowchart TD
     runtime runs for every pool of the kind and never on an interface a pool overrides:
     `ThreadPoolExecutor.execute` on the JVM, `ThreadPoolExecutor.submit` on Python, and the call
     site of `Task.Run` on .NET, where the runtime's own libraries cannot be woven
+  * dev07-1-4-sr6 - an entry is credited by the window it fell in and not by the thread that made
+    it: while a window is open every entry point is watched on every thread of the process, and
+    one entered while no window is open is credited to no test
+  * dev07-1-4-sr7 - a process a test starts is told, through the environment it inherits, where to
+    put what it entered; it names the entry points it entered as it ends, and the process that
+    opened the window reads them as the window closes, so a process that ends after the window
+    is credited to nobody
+  * dev07-1-4-sr8 - only the entry is carried across a hand-off: what the other thread or process
+    ran beyond it is not read, so it never adds to what the test reached outside an entry point
 
 #### Non-Functional Requirements
   * dev07-1-4-nfr1 - a fact that cannot be gathered degrades and surfaces; the run never fails
@@ -316,8 +329,6 @@ flowchart TD
     a warm run may report different facts
   * dev07-1-4-u2 - whether a declared entry point is legitimate cannot be checked, only recorded
     — an entry point opened for one subject is open to every subject
-  * dev07-1-4-u3 - a test that runs the tool in another process reads as having run nothing;
-    whether the hand-off is the right fact for a process boundary is open
   * dev07-1-4-u4 - static dead-code detection — code reachable from no entry point regardless of
     any test — is a separate question, undecided
   * dev07-1-4-u5 - where the runtime's own libraries cannot be woven, as on .NET, a hand-off is seen

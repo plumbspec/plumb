@@ -31,16 +31,19 @@ subject  = "plumb"
 cursor = ".plumb/next-session.txt"
 repos  = ["."]
 
-# Deliberately the console scripts and nothing else: an entry point is where the *wired system*
-# begins, and every other public function here is reached through one of these or is not wired at
-# all — which is precisely what grounding is for finding out (dev07-1-3).
+# An entry point is where the *wired system* begins, and every other public function here is reached
+# through one of these or is not wired at all — which is precisely what grounding is for finding out
+# (dev07-1-3). There is more than one front door because there is more than one way in: the command
+# line, and the holder's requests, which arrive over HTTP and not through its `main` (which only starts
+# the server). A request is a front door whichever thread or process takes it (dev07-1-4-ur9).
 production   = ["src/plumb"]
 # `plumb.receiver:main` stood here and there is no `plumb.receiver` — the holder is
 # `plumb.series_holder`, and `pyproject.toml` has named it that all along. A declared entry
 # point into a module that does not exist grounds nothing and reports nothing: the run
 # simply never reaches it, and every story behind it reads not-wired for a reason no
 # message names. This project was carrying that on its own board.
-entry_points = ["plumb.cli:main", "plumb.series_holder:main"]
+entry_points = ["plumb.cli:main", "plumb.series_holder:main",
+                "plumb.series_holder:SupportHandler.do_GET", "plumb.series_holder:SupportHandler.do_POST"]
 
 # Off because it is slow, not because it is optional (dev07-2-2). `plumb board --mutation` turns it on
 # for a run; see docs/what-to-expect.md for what a full pass costs.

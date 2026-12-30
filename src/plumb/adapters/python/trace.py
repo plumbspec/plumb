@@ -33,6 +33,8 @@ from dataclasses import dataclass, field
 from types import FrameType
 from typing import Iterator
 
+from plumb.adapters.python import doors
+from plumb.adapters.python.doors import lend
 from plumb.adapters.python.surface import ProductionSurface, qualname_of
 
 # The tracer's own frames, which must never appear in what it observes. Reading a file fires the
@@ -41,7 +43,11 @@ from plumb.adapters.python.surface import ProductionSurface, qualname_of
 # definition of `inert` (`dev07-1-4`), recorded `plumb.adapters.python.trace:tracing` as executed and read as
 # UNGROUNDED. That broke structural stories specifically, and only when Plumb traced itself.
 # An observer that shows up in its own observation is measuring the wrong thing.
-_SELF = frozenset({__file__, str(Path(__file__).resolve())})
+#
+# The module that lends what a child needs is part of the same machinery: its wrapper around
+# `subprocess.Popen` runs inside any test that starts a process.
+_SELF = frozenset({__file__, str(Path(__file__).resolve()),
+                   doors.__file__, str(Path(doors.__file__).resolve())})
 
 #: How far up the stack ``_note_edge`` looks for the calling production frame. Four covers a
 #: decorator, a comprehension or a generator between two production frames; beyond that the caller
@@ -165,6 +171,10 @@ class _Recorder:
     _ignore: frozenset[str] = frozenset()
     #: Observed through `sys.monitoring` rather than `sys.settrace` (`dev07-1-3-sr18`).
     _monitored: bool = False
+    #: A door was entered by something this window did not start — a thread that was already
+    #: running, or a process a test started (`dev07-1-4-ur9`). Credited by the window the entry fell
+    #: in, not by who made it, so it carries nothing but the entry (`dev07-1-4-sr8`).
+    _credited: bool = False
 
     def note_read(self, filename: str) -> None:
         """Record a read, without the recording itself becoming something to record.
@@ -262,6 +272,41 @@ class _Recorder:
             self._here()[0] -= 1
         return None
 
+    def _far(self) -> list:
+        """The depth of doors entered on **this** thread by a thread this window did not start.
+
+        Its own box, because the one in :meth:`_here` is read by the frame trace of a thread the
+        window watches and must mean only that."""
+        box = getattr(self._depth, "far", None)
+        if box is None:
+            box = self._depth.far = [0]
+        return box
+
+    def credit_enter(self, code) -> None:
+        """A thread this window does not watch entered a door: name it, if it is the outermost.
+
+        Outermost on *that* thread, as for the watched ones: a door reached along the way is not
+        where the request arrived (`dev07-1-4-ur3`)."""
+        here = self._far()
+        if here[0] == 0:
+            name = self._name(code)
+            if name not in self.entered_through:
+                self.entered_through.append(name)
+            self._credited = True
+        here[0] += 1
+
+    def credit_leave(self) -> None:
+        here = self._far()
+        if here[0] > 0:
+            here[0] -= 1
+
+    def absorb(self, names) -> None:
+        """Take in the doors that processes lent this window entered, in the order they said."""
+        for name in names:
+            if name not in self.entered_through:
+                self.entered_through.append(name)
+            self._credited = True
+
     def _passes_by(self, code) -> bool:
         """Code this window never records, on any thread: not production, or the tracer's own."""
         return (code.co_filename in _SELF or qualname_of(code) in self._ignore
@@ -341,7 +386,7 @@ class _Recorder:
         return Trace(
             executed=tuple(self.executed),
             reads=tuple(self.reads),
-            ran_under_entry_point=self._under_entry,
+            ran_under_entry_point=self._under_entry or self._credited,
             executed_under_entry=tuple(self.under_entry),
             ran_outside_entry_point=self._outside_entry,
             entered_through=tuple(self.entered_through),
@@ -457,37 +502,44 @@ def tracing(surface: ProductionSurface,
     hook, which is how a thread started inside the window is traced at all: ``sys.settrace``
     binds one thread, and the hook is what a new thread consults when it bootstraps.
     """
-    global _active
-    _install_audit_hook()
-    monitored = INSTRUMENT == "monitoring" and _claim_tool() is not None
-    recorder = _Recorder(surface, _ignore=ignore, _monitored=monitored)
-    recorder.watch(threading.current_thread())
-    previous_tracer, previous_active = sys.gettrace(), _active
-    # Reading the module's global hook back is 3.10 and up, and looked up by name rather than
-    # written as an attribute so that it reads as optional to a person and to the floor gate
-    # alike. Below 3.10 a host that installed one does not get it returned — the capability the
-    # floor cannot carry (`dev07-3-1-sr3`). The per-thread hook above is restored either way.
-    read_global_hook = getattr(threading, "gettrace", None)
-    previous_hook = read_global_hook() if read_global_hook is not None else None
-    _active = recorder
-    recorder.note_threads()
-    if monitored:
-        _open_monitoring(recorder)
-    else:
-        threading.settrace(recorder)
-        sys.settrace(recorder)
-    try:
-        with _propagating(recorder):
-            yield recorder
-    finally:
-        recorder._closed = True
-        if monitored:
-            _close_monitoring(recorder)
-        else:
-            sys.settrace(previous_tracer)
-            threading.settrace(previous_hook)
+    # Lent before anything observes and given back after it stops: setting the environment is the
+    # tracer's own work, and where Plumb is its own subject it would otherwise be a test that ran
+    # production code no entry point reaches.
+    with lend(surface) as lent:
+        global _active
+        _install_audit_hook()
+        monitored = INSTRUMENT == "monitoring" and _claim_tool() is not None
+        recorder = _Recorder(surface, _ignore=ignore, _monitored=monitored)
+        recorder.watch(threading.current_thread())
+        previous_tracer, previous_active = sys.gettrace(), _active
+        # Reading the module's global hook back is 3.10 and up, and looked up by name rather than
+        # written as an attribute so that it reads as optional to a person and to the floor gate
+        # alike. Below 3.10 a host that installed one does not get it returned — the capability the
+        # floor cannot carry (`dev07-3-1-sr3`). The per-thread hook above is restored either way.
+        read_global_hook = getattr(threading, "gettrace", None)
+        previous_hook = read_global_hook() if read_global_hook is not None else None
+        _active = recorder
         recorder.note_threads()
-        _active = previous_active
+        if monitored:
+            _open_monitoring(recorder)
+        else:
+            threading.settrace(recorder)
+            sys.settrace(recorder)
+        try:
+            with _propagating(recorder):
+                yield recorder
+        finally:
+            recorder._closed = True
+            if monitored:
+                _close_monitoring(recorder)
+            else:
+                sys.settrace(previous_tracer)
+                threading.settrace(previous_hook)
+            recorder.note_threads()
+            _active = previous_active
+            # Last, and after the window has closed: what a process the test started entered is read
+            # from a file, and that reading is not something the test did (`dev07-1-4-sr7`).
+            recorder.absorb(lent.names())
 
 
 # ---- `sys.monitoring`, where the runtime has it (`dev07-1-3-sr18`) ---------------------------------
@@ -551,6 +603,24 @@ def _owner():
     return None
 
 
+def _credit_far(code, owner, entering: bool) -> None:
+    """Carry a door entered on a thread a window does not watch to that window (`dev07-1-4-sr6`).
+
+    **Every** open window that does not watch the thread, not only the innermost: a server's thread
+    is started inside the board's window around the whole test, so the board watches it, and a
+    window the test opens for itself is exactly the one that does not. The owner is left to its own
+    frame trace, so a door is never named twice.
+    """
+    for window in _monitoring:
+        if window is owner or window._closed or not window._is_door(code) or window._mine():
+            continue
+        if entering:
+            if not window._stepped_aside():
+                window.credit_enter(code)
+        else:
+            window.credit_leave()
+
+
 def _switch_off(code, leaving: bool = False) -> bool:
     """May this code's events go for good? When every open window passes it by — or, for a return,
     when it is a door to none of them, since only a door's return closes anything."""
@@ -576,6 +646,8 @@ def _on_call(code, offset):
     if not _production_somewhere(code):
         return None
     recorder = _owner()
+    if recorder is None or len(_monitoring) > 1:  # one window and an owner leaves nobody to credit
+        _credit_far(code, recorder, entering=True)
     if recorder is None or recorder._stepped_aside() or recorder._passes_by(code):
         return None
     recorder._enter(code)
@@ -596,6 +668,8 @@ def _leave(code) -> None:
     if not _production_somewhere(code):
         return
     recorder = _owner()
+    if recorder is None or len(_monitoring) > 1:
+        _credit_far(code, recorder, entering=False)
     if recorder is None or recorder._stepped_aside():
         return
     # Only a door entered in this window closes one, as only a frame `sys.settrace` was asked about

@@ -203,6 +203,23 @@ class ProductionSurface:
     def is_entry_point(self, code: CodeType) -> bool:
         return self.qualify(code) in self.entry_points
 
+    def door_sites(self) -> dict[str, dict[str, str]]:
+        """Where each declared door is defined: its definition → the file → its citable name.
+
+        What a **process this one did not trace** needs in order to say which door it entered: it
+        cannot import this module (it may have no plumb to import), and it sees a frame as a file
+        and a qualified name. Keyed by the definition first because that is the cheap question, and
+        nearly everything a process runs answers it with *no* (``dev07-1-4-sr7``). :meth:`locate`
+        is the way back from a name to a file; a door whose file is outside every root is left out,
+        because nothing could have entered it as production.
+        """
+        sites: dict[str, dict[str, str]] = {}
+        for name in sorted(self.entry_points):
+            where = self.locate(name)
+            if where is not None:
+                sites.setdefault(name.partition(":")[2], {})[str(where)] = name
+        return sites
+
     def locate(self, name: str) -> Path | None:
         """``pkg.mod:fn`` → ``/…/pkg/mod.py`` — :meth:`qualify` run backwards.
 

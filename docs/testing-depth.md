@@ -123,6 +123,13 @@ test's own call tree — a language-native per-test trace, never a coverage tool
 *under* a *declared production entry point*, proof it drove the real system and not an isolated
 method. A test claiming a wired rung whose execution never grounds is a lie the tool catches.
 
+**Whoever takes the request, it counts.** A front door entered while a test is running is credited to
+that test even when the test did not call it: a request served by a thread that was already running,
+or by a process the test started, grounds the test the same as a direct call, and the door is named in
+`entered_through`. Only the way in is carried across — what the other thread or process ran beyond the
+door is not read as the test's. A process that ends after the test does is credited to nobody. On
+Python this needs 3.12 or later; on an older runtime the fact stays what it was.
+
 **These rungs are the pyramid for *behavioral* proof.** A **structural** story — dependency
 direction, containment, format — is proved by inspecting the artifact rather than running it, so its
 test executes no production code at all and grounding is the wrong question to ask of it; the gate

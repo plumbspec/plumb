@@ -90,9 +90,12 @@ def test_the_core_publishes_a_version_for_every_surface_it_names():
     assert {"board", "series"} <= set(published())
 
 
-@pytest.mark.proves("dev08-1-4", depth="wiring")
+@pytest.mark.proves("dev08-1-4", depth="component")
 def test_a_mounted_group_reaches_its_callable_through_the_parser(capsys):
-    """The point of the whole thing: a module's verb is indistinguishable from a core verb."""
+    """The point of the whole thing: a module's verb is indistinguishable from a core verb.
+
+    Driven at the parser, which is where the binding is. The same claim through `plumb` itself is
+    `test_the_one_cli_grows_the_verb`."""
     parser = argparse.ArgumentParser(prog="plumb")
     groups = parser.add_subparsers(dest="group", required=True)
     groups.add_parser("board")
@@ -192,7 +195,26 @@ def test_no_modules_is_an_ordinary_state_and_says_so():
     assert "installing one is the whole of enabling it" in render([])
 
 
-@pytest.mark.proves("dev08-1-4", depth="wiring")
+def _a_stranger(tmp_path, monkeypatch, body: str) -> None:
+    """A package plumb never heard of, installed the way a third party's is: a distribution whose
+    metadata names an entry point, found through `importlib.metadata` and nothing of ours."""
+    # A package of its own each time: an import is remembered by name for the whole run, and a
+    # second stranger under the first one's name would be answered by the first one's module.
+    name = "stranger_" + "".join(c for c in tmp_path.name if c.isalnum())
+    package = tmp_path / name
+    package.mkdir()
+    (package / "__init__.py").write_text(
+        "from plumb.modules import Declaration, Verb\n" + body, encoding="utf-8")
+    dist = tmp_path / "stranger-0.1.0.dist-info"
+    dist.mkdir()
+    (dist / "METADATA").write_text("Metadata-Version: 2.1\nName: stranger\nVersion: 0.1.0\n",
+                                   encoding="utf-8")
+    (dist / "entry_points.txt").write_text(
+        f"[plumb.modules]\nstranger = {name}:DECLARATION\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+
+@pytest.mark.proves("dev08-1-4", depth="component")
 def test_a_module_from_outside_this_tree_is_discovered(tmp_path, monkeypatch):
     """The case that matters: a package plumb never heard of, mounting because it is installed.
 
@@ -201,27 +223,33 @@ def test_a_module_from_outside_this_tree_is_discovered(tmp_path, monkeypatch):
     that cannot be exercised by a module shipped inside this distribution, because that one would
     mount even if discovery read a hardcoded list.
     """
-    package = tmp_path / "stranger"
-    package.mkdir()
-    (package / "__init__.py").write_text(
-        "from plumb.modules import Declaration, Verb\n"
-        "DECLARATION = Declaration(name='stranger', version='0.1.0', surfaces={},\n"
-        "                          verbs=(Verb('stranger', 'from outside', lambda a: 0),))\n",
-        encoding="utf-8")
-    dist = tmp_path / "stranger-0.1.0.dist-info"
-    dist.mkdir()
-    (dist / "METADATA").write_text("Metadata-Version: 2.1\nName: stranger\nVersion: 0.1.0\n",
-                                   encoding="utf-8")
-    (dist / "entry_points.txt").write_text(
-        "[plumb.modules]\nstranger = stranger:DECLARATION\n", encoding="utf-8")
-
-    monkeypatch.syspath_prepend(str(tmp_path))
+    _a_stranger(tmp_path, monkeypatch,
+                "DECLARATION = Declaration(name='stranger', version='0.1.0', surfaces={},\n"
+                "                          verbs=(Verb('stranger', 'from outside', lambda a: 0),))\n")
     from plumb.modules import discover
 
     found = {m.name: m for m in discover(reserved={"board"})}
     assert "stranger" in found, f"a module installed outside the tree was not discovered: {found}"
     assert found["stranger"].refused == "", found["stranger"].refused
     assert found["stranger"].declaration.verbs[0].name == "stranger"
+
+
+@pytest.mark.proves("dev08-1-4", depth="wiring")
+def test_a_module_from_outside_this_tree_answers_through_plumb_itself(
+        tmp_path, monkeypatch, capsys):
+    """The discovery above, driven the way an adopter drives it: `plumb stranger`, with nothing
+    patched between the installed distribution and the verb answering."""
+    from plumb.cli import main
+
+    marker = tmp_path / "answered"
+    _a_stranger(tmp_path, monkeypatch,
+                "DECLARATION = Declaration(name='stranger', version='0.1.0', surfaces={},\n"
+                f"    verbs=(Verb('stranger', 'from outside', lambda a: open({str(marker)!r}, 'w').write('yes') and 0),))\n")
+
+    returned = main(["stranger"])
+
+    assert marker.exists(), (returned, capsys.readouterr().err)
+    assert marker.read_text() == "yes"
 
 
 def test_a_module_that_will_not_import_is_named_and_the_rest_still_mount(tmp_path, monkeypatch):
@@ -403,12 +431,29 @@ def test_one_distribution_found_twice_is_not_two_modules(monkeypatch):
 # -- the handover (`dev08-1-5`) ------------------------------------------------------------------------
 
 @pytest.mark.proves("dev08-1-5", depth="wiring")
+@pytest.mark.parametrize("verb, sub", [("support", "file"), ("account", "open")])
+def test_plumb_alone_answers_nothing_to_a_name_it_gave_up(monkeypatch, capsys, verb, sub):
+    """`dev08-1-5-ur3`, driven through `plumb`: with no module installed the name is not a command,
+    and the reader is told so in the words they would meet — never answered by a copy kept behind."""
+    from plumb.cli import main
+
+    monkeypatch.setattr("plumb.modules._entry_points", lambda: [])
+
+    with pytest.raises(SystemExit) as refused:
+        main([verb, sub])
+
+    assert refused.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
+
+
+@pytest.mark.proves("dev08-1-5", depth="component")
 @pytest.mark.parametrize("verb", ["support", "account"])
 def test_the_core_has_given_the_name_up(verb):
     """`dev08-1-5-ur3`. The core keeps no copy against which the module could be said to be wrong.
 
     Asserted against the parser an adopter meets, because *the core no longer offers this* is a
-    claim about the CLI and not about which files are in the tree.
+    claim about the CLI and not about which files are in the tree. The same claim driven through
+    `plumb` is the test above.
     """
     from plumb.cli import build_parser
 

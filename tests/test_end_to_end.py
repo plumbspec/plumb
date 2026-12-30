@@ -157,6 +157,60 @@ def test_declaring_entry_points_separates_wired_proof_from_isolated_proof(
     assert payload["stories"]["APP-2"]["status"] == UNPROVEN, "passed, but reached nothing wired"
 
 
+# A server's thread started before the test, and a process the test starts: the two ways a front
+# door is entered on the far side of a hand-off (`dev07-1-4-ur9`). Neither test calls the door.
+ENTERS_FAR = '''
+import os, queue, subprocess, sys, threading
+import pytest
+
+jobs, answers = queue.Queue(), queue.Queue()
+
+
+def _serve():
+    from {pkg}.core import entry
+    while True:
+        answers.put(entry(jobs.get()))
+
+
+threading.Thread(target=_serve, daemon=True).start()
+
+
+@pytest.mark.proves("APP-1", depth="wiring")
+def test_a_thread_the_test_did_not_start_takes_the_request():
+    jobs.put(2)
+    assert answers.get(timeout=30) == 4
+
+
+@pytest.mark.proves("APP-2", depth="wiring")
+def test_a_process_the_test_starts_takes_the_request():
+    done = subprocess.run(
+        [sys.executable, "-c", "from {pkg}.core import entry; print(entry(3))"],
+        capture_output=True, text=True, check=True, timeout=120,
+        env={{**os.environ, "PYTHONPATH": os.pathsep.join(
+            filter(None, [os.environ.get("PYTHONPATH"), sys.path[0]]))}})
+    assert done.stdout.strip() == "6"
+'''
+
+
+@pytest.mark.skipif(not hasattr(sys, "monitoring"), reason="the far side is watched through "
+                    "`sys.monitoring`, which this runtime does not have")
+@pytest.mark.proves("dev07-1-4", depth="wiring")
+@pytest.mark.proves("dev07-1-4-ur9", depth="wiring")
+def test_a_request_taken_by_another_thread_or_process_proves_its_story(
+    monkeypatch, capsys, tmp_path
+):
+    """Neither test calls `entry`, and both stories read PROVEN with `entry` named as the way in:
+    the board reads what the window was handed, the same as for a test that called it itself."""
+    root = project(tmp_path, ENTERS_FAR, config=DECLARES_SURFACE)
+    payload = board_from(monkeypatch, capsys, root)
+    for story in ("APP-1", "APP-2"):
+        assert payload["stories"][story]["status"] == PROVEN, (story, payload["stories"][story])
+        (evidence,) = payload["stories"][story]["evidence"]
+        assert evidence["grounding"] == "grounded"
+        assert [door.split(":")[1] for door in evidence["entered_through"]] == ["entry"]
+        assert evidence["reached_outside_entry"] is False
+
+
 @pytest.mark.proves("dev07-1-4", depth="smoke")
 def test_orphaned_code_cannot_ground_however_green_its_test_is(
     monkeypatch, capsys, tmp_path
