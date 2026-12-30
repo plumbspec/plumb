@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Holds the adapter's window and its child side apart from any weave: it calls what woven code calls. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="PlumbSpec.Adapter">
+      <HintPath>$(PlumbAdapter)</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>
