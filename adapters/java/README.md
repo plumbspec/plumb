@@ -86,13 +86,21 @@ is therefore never instrumented — and if nothing at all was, the board says so
 
 **Following a hand-off.** Two dispatch primitives are instrumented — `Thread.start` and
 `ThreadPoolExecutor.execute` — so a test whose work reaches an entry point on another thread reads
-`dispatched` rather than `ungrounded`. A pooled task is wrapped so it carries the test's window to
-whichever thread runs it.
+`grounded` (`dev07-1-4-ur9`): a request a pool or a server thread took came in through the door, and
+the door is named. Work seen leaving that arrives at no entry point reads `dispatched` rather than
+`ungrounded`.
+
+**Following a process.** `ProcessBuilder.start` is the third primitive. While a test's window is open, the process it
+starts is told through its environment where to put the doors it enters (`PLUMB_DOORS_DROP`) and, so that a JVM can,
+given this agent through `JAVA_TOOL_OPTIONS` (the JVM prints `Picked up JAVA_TOOL_OPTIONS` on that process's stderr, which
+is the one visible cost). What it wrote is read as the test closes; a process that writes after is credited to nobody
+(`dev07-1-4-ur9`, `sr7`). A pooled task is wrapped so it carries the test's window to whichever thread runs it.
 
 ## Every grounding value, including `inert` and `untouched`
 
-Each test closes with one of: `grounded` (the test's own thread reached a declared entry point),
-`dispatched` (another thread did, or work was handed off and had not arrived when the test ended),
+Each test closes with one of: `grounded` (a declared entry point was reached while the test's window was open, on its own thread
+or another),
+`dispatched` (work was handed off and had not arrived when the test ended),
 `ungrounded` (production code ran, but not through an entry point), `inert`, `untouched`, or
 `not-checked`.
 

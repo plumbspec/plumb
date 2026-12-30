@@ -74,7 +74,7 @@ public final class PlumbListener implements TestExecutionListener {
     public void executionStarted(TestIdentifier id) {
         // Opens the window (`dev07-1-4`). Cleared rather than merely read, so what a test sees is its
         // own execution and never the residue of the one before it.
-        if (id.isTest()) PlumbFlag.reset();
+        if (id.isTest()) { PlumbFlag.reset(); PlumbFlag.openWindow(); }
     }
 
 
@@ -82,6 +82,9 @@ public final class PlumbListener implements TestExecutionListener {
     @Override
     public void executionFinished(TestIdentifier id, TestExecutionResult result) {
         if (id.isTest()) {
+            // First: what a process the test started entered is read before anything asks the window
+            // what it saw (`dev07-1-4-ur9`), and a process that writes after this is nobody's.
+            PlumbFlag.closeWindow();
             grounding = grounding();
             groundingByTest.put(id.getUniqueId(), grounding);
             // The window's two facts, read at the same moment and for the same reason: before the
@@ -135,13 +138,13 @@ public final class PlumbListener implements TestExecutionListener {
      *  nothing would finish. The listener is already in the process where the answer is, and an
      *  entry point is a method that can carry a probe (`dev07-1-3`).
      *
-     *  <p><b>The thread is the whole distinction.</b> The test's own thread reaching a declared
-     *  entry point is `grounded`. Another thread reaching one is `dispatched` — and that says more
-     *  than a hand-off primitive firing did, because it reports the entry point was actually
-     *  reached rather than that work went somewhere unobservable. */
+     *  <p><b>The window is the whole distinction, not the thread.</b> A declared entry point
+     *  reached while this test's window was open is `grounded`, on its own thread or on any other
+     *  the run started (`dev07-1-4-ur9`): a request a pool or a server thread took is a request
+     *  that came in through the door. `dispatched` is what is left when work was seen leaving and
+     *  nothing was seen arriving. */
     private String grounding() {
-        if (PlumbFlag.enteredOn(Thread.currentThread().getId())) return "grounded";
-        if (PlumbFlag.enteredAnywhere()) return "dispatched";
+        if (PlumbFlag.enteredAnywhere()) return "grounded";
         // `inert` is the positive claim that no production code ran, and it may be made only where
         // a surface was declared and instrumented — otherwise the honest answer is the weaker one
         // (`dev07-1-4`). `PlumbFlag` cannot tell an undeclared surface from an unwatched one, so the

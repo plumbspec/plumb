@@ -151,6 +151,131 @@ public final class PlumbFlag {
         if (held[1] == 0) through.add(entryPoint);
         held[0]++;
         held[1]++;
+        if (told != null) tell(entryPoint);
+    }
+
+    /** Where the process that started this one wants the doors it enters put (`dev07-1-4-sr7`).
+     *  Read once, from the environment this process inherited, and null in a process nobody lent a
+     *  window to — which is every process but a child of a test. */
+    private static final String told = System.getenv("PLUMB_DOORS_DROP");
+
+    private static final java.util.Set<String> said =
+            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+
+    /** Name a door to the process that started this one, once. Only while the file is still there:
+     *  the opener removes it as the window closes, so a process that ends after the window writes
+     *  nowhere and is credited to nobody. Never a failed run. */
+    private static void tell(String entryPoint) {
+        if (!said.add(entryPoint)) return;
+        try {
+            java.io.File file = new java.io.File(told);
+            if (!file.isFile()) return;
+            java.io.FileOutputStream out = new java.io.FileOutputStream(file, true);
+            try { out.write((entryPoint + "\n").getBytes("UTF-8")); } finally { out.close(); }
+        } catch (Throwable unwritten) {
+            // The fact is withheld, which can cost a test its status and never grant one.
+        }
+    }
+
+    /** The agent a process this one starts should carry, as the launcher takes it — or null where
+     *  there is none to carry. Found the first time a window lends it, and not at premain: the
+     *  runtime's own account of how it was started is the only one that names the jar the launcher
+     *  gave (the code source of the agent can be a directory the jar points at), and asking costs
+     *  something a run that never starts a process should not pay. */
+    public static volatile String childAgent;
+
+    /** What this agent was given at premain, or null where no door is declared and a child would
+     *  have nothing to see. */
+    public static volatile String agentArgs;
+
+    private static boolean sought;
+
+    /** `-javaagent:<this jar>=<declaration>` for a child, without the modes, which are questions
+     *  about a test and a child has none. The launcher splits JAVA_TOOL_OPTIONS on white space unless
+     *  it is quoted. */
+    private static synchronized String childAgentOption() {
+        if (childAgent != null || sought || agentArgs == null) return childAgent;
+        sought = true;
+        try {
+            java.util.List<String> given =
+                    java.lang.management.ManagementFactory.getRuntimeMXBean().getInputArguments();
+            String tail = "=" + agentArgs;
+            for (String option : given) {
+                if (!option.startsWith("-javaagent:") || !option.endsWith(tail)) continue;
+                String jar = option.substring("-javaagent:".length(), option.length() - tail.length());
+                String[] halves = agentArgs.split("\\|", -1);
+                String declaration = halves[0] + "|" + (halves.length > 1 ? halves[1] : "")
+                        + "|" + (halves.length > 2 ? halves[2] : "");
+                String carry = "-javaagent:" + jar + "=" + declaration;
+                boolean spaced = carry.indexOf(' ') >= 0 || carry.indexOf('\t') >= 0;
+                childAgent = spaced ? "\"" + carry + "\"" : carry;
+                break;
+            }
+        } catch (Throwable unknown) {
+            // No child agent: the doors it enters are not seen, which withholds and never grants.
+        }
+        return childAgent;
+    }
+
+    /** The file the open window's children are told to write to, or null with no window open. */
+    private static volatile String drop;
+
+    /** Open the window's side of the hand-off: a file for what a process the test starts will enter
+     *  (`dev07-1-4-ur9`). A file rather than a pipe because the child may be any process and may
+     *  outlive the test, and what a file offers is that closing the window takes it away. */
+    public static void openWindow() {
+        try {
+            java.io.File file = java.io.File.createTempFile("plumb-doors", ".txt");
+            file.deleteOnExit();
+            drop = file.getPath();
+        } catch (Throwable unopened) {
+            drop = null;
+        }
+    }
+
+    /** Close it: what the children named is this test's, and a process that writes after is nobody's.
+     *  Only the entry is carried — never what the far side ran (`dev07-1-4-sr8`). */
+    public static void closeWindow() {
+        String path = drop;
+        drop = null;
+        if (path == null) return;
+        java.io.File file = new java.io.File(path);
+        try {
+            java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(
+                    new java.io.FileInputStream(file), "UTF-8"));
+            try {
+                for (String line = in.readLine(); line != null; line = in.readLine()) {
+                    if (line.length() == 0) continue;
+                    through.add(line);
+                    entered.add(Long.valueOf(-1L));
+                }
+            } finally { in.close(); }
+        } catch (Throwable unread) {
+            // A window nobody wrote to, or one that could not be read: the facts stay what they were.
+        }
+        file.delete();
+    }
+
+    /** Called at the head of `ProcessBuilder.start`, on the starting thread, with the builder.
+     *
+     *  <p>While a window is open the process it starts is told where to put what it enters, and is
+     *  given the agent that will notice it entering. Both through the environment it inherits, which
+     *  is the one channel every process has, however it was started and whatever it is written in.
+     *  Idempotent, because the start of a builder is more than one method on some runtimes. */
+    public static void lend(ProcessBuilder builder) {
+        String file = drop;
+        if (file == null) return;
+        try {
+            java.util.Map<String, String> env = builder.environment();
+            env.put("PLUMB_DOORS_DROP", file);
+            String agent = childAgentOption();
+            if (agent == null) return;
+            String prior = env.get("JAVA_TOOL_OPTIONS");
+            if (prior == null || prior.length() == 0) env.put("JAVA_TOOL_OPTIONS", agent);
+            else if (prior.indexOf(agent) < 0) env.put("JAVA_TOOL_OPTIONS", prior + " " + agent);
+        } catch (Throwable unlent) {
+            // A process that is not told is a door not seen, and a start is never refused for it.
+        }
     }
 
     /** Called on leaving one, by whichever path — returned or threw.
@@ -258,12 +383,8 @@ public final class PlumbFlag {
      *  reads `ungrounded` — a definite negative — where the truth is that we stopped looking. */
     public static volatile boolean handedOff;
 
-    /** Did this test's own thread reach a declared entry point? */
-    public static boolean enteredOn(long thread) {
-        return entered.contains(thread);
-    }
-
-    /** Did any thread — including one the test handed work to? */
+    /** Did any thread reach a declared entry point while this test's window was open — its own, or
+     *  one the test handed work to, or one the run started (`dev07-1-4-ur9`)? */
     public static boolean enteredAnywhere() {
         return !entered.isEmpty();
     }

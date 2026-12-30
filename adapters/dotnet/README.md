@@ -101,8 +101,9 @@ awaits, starts or queues (`dev07-1-3-sr05`). It is opened by the test and not by
 VSTest reports a test from another thread than the one running it under xUnit and NUnit, and xUnit
 runs test classes at once (`dev07-1-3-sr13`).
 
-A test then reads `grounded` (its own flow entered an entry point), `dispatched` (work it handed to
-another thread entered one, or a hand-off was seen leaving), `ungrounded` (it ran production and no
+A test then reads `grounded` (an entry point was entered while its window was open, by its own flow
+or by work it handed to another thread, `dev07-1-4-ur9`), `dispatched` (a hand-off was seen leaving and
+nothing was seen to arrive), `ungrounded` (it ran production and no
 entry point), or `untouched` (it ran none). Beside it, each citation names the outermost entry points
 the test's work came in through (`entered_through`, `dev07-1-4-ur3`) and says whether it also ran
 production with no window open (`reached_outside_entry`, `ur4`); where no window could be read,
@@ -125,8 +126,16 @@ them apart:
   test's own, on whatever thread it resumes (`dev07-1-3-sr05`).
 
 Anything else reaching an entry point with the test's flow — a timer, or a hand-off a library made —
-is work the test sent somewhere, and reads `dispatched` (`dev07-1-4-sr4`). A hand-off a library makes
-whose work never arrives is not seen (`dev07-1-4-u5`). A test that reads the production artifact and runs none of it reads
+is work the test sent somewhere, and the door it enters is the test's all the same: it is named and
+the test reads `grounded` (`dev07-1-4-ur9`). A hand-off seen leaving that arrives nowhere reads
+`dispatched` (`dev07-1-4-sr4`). A hand-off a library makes
+whose work never arrives is not seen (`dev07-1-4-u5`).
+
+**A process the test starts.** `Process.Start` is retargeted like the hand-offs above: while a test's window is open the
+process is told, through its environment (`PLUMB_DOORS_DROP`), where to put the doors it enters, and what it wrote is read as
+the test ends (`dev07-1-4-ur9`, `sr7`). The run sets `DOTNET_STARTUP_HOOKS` to this assembly for every process it starts,
+which is what lets a program with the weave in its production code find the probe it calls; without it that program died on
+a missing assembly at its first entry point. A start through the shell takes no environment, so it is not lent. A test that reads the production artifact and runs none of it reads
 `inert` (`dev07-1-3-sr19`): the read is seen at the call, in code the weave rewrote, for `File.ReadAll*`, `File.Open*`,
 `new FileStream(path, …)`, `new StreamReader(path)`, `Type.GetMethods`/`GetMethod`/`GetProperties`/`GetFields`/`GetMembers`/
 `GetConstructors`, `MemberInfo.GetCustomAttributes` and `Assembly.GetTypes`, and what is read is a production assembly, its

@@ -128,7 +128,10 @@ that test even when the test did not call it: a request served by a thread that 
 or by a process the test started, grounds the test the same as a direct call, and the door is named in
 `entered_through`. Only the way in is carried across — what the other thread or process ran beyond the
 door is not read as the test's. A process that ends after the test does is credited to nobody. On
-Python this needs 3.12 or later; on an older runtime the fact stays what it was.
+Python this needs 3.12 or later; on an older runtime the fact stays what it was. The JVM and .NET do
+the same: work another thread took, and a process the test started with `ProcessBuilder` or
+`Process.Start`. A JVM child carries plumb's agent for it, which makes the JVM print its
+`Picked up JAVA_TOOL_OPTIONS` notice on that process's stderr.
 
 **These rungs are the pyramid for *behavioral* proof.** A **structural** story — dependency
 direction, containment, format — is proved by inspecting the artifact rather than running it, so its

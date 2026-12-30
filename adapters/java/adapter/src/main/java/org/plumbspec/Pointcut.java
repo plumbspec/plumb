@@ -37,6 +37,12 @@ final class Pointcut {
         DISPATCH.put("java.util.concurrent.ThreadPoolExecutor", "execute");
     }
 
+    /** Where a process is started: the window is lent to it (`dev07-1-4-ur9`). One method, fixed. */
+    static final Map<String, String> LENDS = new HashMap<String, String>();
+    static {
+        LENDS.put("java.lang.ProcessBuilder", "start");
+    }
+
     /** Where a test reads the production artifact as DATA rather than running it (`dev07-4-2`).
      *
      *  <p>`inert` is a positive claim — *read it and ran none of it* — and manifest major 8 lets it
@@ -69,7 +75,7 @@ final class Pointcut {
     /** Every JDK primitive this weaves, whichever question it answers. The three decisions below
      *  ask <em>is this class ours to touch</em> and must give one answer for all of them. */
     private static boolean jdkJoinPoint(String name) {
-        return DISPATCH.containsKey(name) || READS.containsKey(name);
+        return DISPATCH.containsKey(name) || READS.containsKey(name) || LENDS.containsKey(name);
     }
 
     /** Every JDK class this weaves. The agent must ask for all of them back: they are loaded while
@@ -77,6 +83,7 @@ final class Pointcut {
     static List<String> jdkClasses() {
         List<String> all = new ArrayList<String>(DISPATCH.keySet());
         all.addAll(READS.keySet());
+        all.addAll(LENDS.keySet());
         return all;
     }
 
@@ -163,6 +170,10 @@ final class Pointcut {
             // Static, so slot 0 is the Path itself.
             return readsAPath(methodName)
                 ? Advice.replaceArgument(0, "sawReadPath", "java/nio/file/Path") : null;
+        if (LENDS.containsKey(className))
+            // Every method of that name, `start()` and the private one it calls: `lend` is idempotent.
+            return LENDS.get(className).equals(methodName)
+                ? Advice.passReceiver("lend", "java/lang/ProcessBuilder") : null;
         if (DISPATCH.containsKey(className)) return handoff(className, methodName);
         Advice surface = onSurface(className, methodName);
         if (!entryPointsOn(className).contains(methodName)) return surface;

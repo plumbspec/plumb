@@ -525,10 +525,11 @@ can produce the same word from genuinely different evidence. Today's two adapter
   report `dispatched` — in place of `inert`, where it cannot account for every thread — but never
   in place of `ungrounded`, because all it can tell there is that *some* other thread was alive,
   and withholding on that would cost the orphan check its teeth.
-- The JVM adapter weaves a probe into the production code itself, so its `dispatched` reports that
-  an entry point was actually *reached* on another thread — a stronger fact than watching work
-  depart and assuming it arrived. Where the arrival lands after the test that sent it has finished,
-  it falls back to having seen the hand-off, which is what remains knowable.
+- The JVM adapter weaves a probe into the production code itself, so it sees an entry point
+  actually *reached* on another thread, and that reads `grounded` as a call would — a stronger fact
+  than watching work depart and assuming it arrived. Where the arrival lands after the test that
+  sent it has finished, it falls back to `dispatched`, having seen the hand-off, which is what
+  remains knowable.
 
 Same values, same meanings, different grounds. Neither is wrong; they are not interchangeable.
 

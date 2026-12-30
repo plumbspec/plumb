@@ -211,6 +211,8 @@ def _watched(config: Config, built: Path, work: Path, say: Callable[[str], None]
     log = work / "instrumenter.log"
     variables = _profiler_variables(engine, instrumenter, where, work / "plan.tsv", log, say)
     if variables:
+        variables["DOTNET_STARTUP_HOOKS"] = _hooks(collector)
+    if variables:
         planned = subprocess.run(
             [dotnet, collector, "plan", str(built.parent), built.name, str(run_file),
              str(work / "plan.tsv")], capture_output=True, encoding="utf-8", errors="replace",
@@ -568,6 +570,18 @@ def _references(project: Path, built: Path):
                     if c.parent.name not in ("ref", "refint")]
         if copied.is_file() and compiled:
             yield name, max(compiled, key=lambda c: c.stat().st_mtime), copied
+
+
+def _hooks(collector: str) -> str:
+    """The startup hooks a process the run starts is given: the adopter's own first, then the adapter.
+
+    Woven code calls into the adapter, and a process that is not the testhost has no other way to find it. The program a
+    test starts as a scheduler or a shell would died on a missing assembly at the first entry point it reached
+    (`dev07-1-4-sr7`). A startup hook is the runtime's own channel for loading an assembly into a process before its code
+    runs, taken from an environment variable every process inherits.
+    """
+    held = [one for one in os.environ.get("DOTNET_STARTUP_HOOKS", "").split(os.pathsep) if one]
+    return os.pathsep.join([*held, collector] if collector not in held else held)
 
 
 def _runsettings(collector: str, manifest: Path, run_file: Path, results: Path, log: Path,

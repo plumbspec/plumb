@@ -57,4 +57,7 @@ public final class App {
 
     /** Reachable from no entry point at all — the orphan (`dev07-1-4`). */
     public static int orphan(int n) { return n + 1; }
+
+    /** A second way in: a process started on its own, as a scheduler or a shell would start it. */
+    public static void main(String[] args) { System.exit(handleRequest(Integer.parseInt(args[0])) == 4 ? 0 : 1); }
 }

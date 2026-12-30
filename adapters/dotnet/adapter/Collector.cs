@@ -159,8 +159,9 @@ namespace PlumbSpec
         /// window its own code opened.
         /// </summary>
         /// <remarks>
-        /// The test's own flow reaching an entry point is <c>grounded</c>; work it handed to another
-        /// thread reaching one, or a hand-off seen and not arrived, is <c>dispatched</c>.
+        /// An entry point reached while the test's window was open is <c>grounded</c>, by its own flow
+        /// or by work it handed to another thread (dev07-1-4-ur9); a hand-off seen and not arrived is
+        /// <c>dispatched</c>.
         /// No window is a test whose body never ran — skipped before it began, or marked by an
         /// attribute the weave does not know — and nothing could be asked of it. A test that ran
         /// nothing and was seen to read the artifact is <c>inert</c>; one that ran nothing and was
@@ -170,11 +171,12 @@ namespace PlumbSpec
         private string Grounding(Probe.Scope? scope)
         {
             if (!entryPointsDeclared || scope == null) return NotChecked;
-            if (scope.EnteredThrough().Count > 0) return "grounded";
-            // An arrival is the better fact and is checked first: work the test sent reached an entry
-            // point elsewhere. What is left is a hand-off seen leaving, whose work may arrive after
-            // the window closed — not a definite negative, because we stopped looking (dev07-1-4).
-            if (scope.Elsewhere || scope.HandedOff) return "dispatched";
+            // An arrival is the better fact and is checked first: the door was entered while the window
+            // was open, on the test's own flow or on work it sent elsewhere (dev07-1-4-ur9). What is
+            // left is a hand-off seen leaving, whose work may arrive after the window closed — not a
+            // definite negative, because we stopped looking (dev07-1-4).
+            if (scope.EnteredThrough().Count > 0 || scope.Elsewhere) return "grounded";
+            if (scope.HandedOff) return "dispatched";
             if (scope.Ran) return "ungrounded";
             // `inert` is the positive claim that the artifact was read and none of it run, and it is made only for a read that
             // was seen (dev07-1-3-sr19): a test that touched nothing, or read it where the weave did not see, is `untouched`.

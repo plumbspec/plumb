@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 
@@ -111,6 +112,7 @@ namespace PlumbSpec
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static void Enter(string entryPoint)
         {
+            if (Told != null) Tell(entryPoint);
             if (Current.Value is { Closed: false }) Edges.Entered(entryPoint);
             var outer = Open.Value;
             Open.Value = new Window(outer, entryPoint);
@@ -126,6 +128,50 @@ namespace PlumbSpec
                       (Environment.CurrentManagedThreadId == scope.Thread || resumed == scope);
             if (own) scope.Entered(entryPoint);
             else scope.Elsewhere = true;
+        }
+
+        /// <summary>Where the process that started this one wants the doors it enters put
+        /// (dev07-1-4-sr7). Read once from the environment this process inherited; null in every
+        /// process nobody lent a window to, which is all but a child of a test.</summary>
+        private static readonly string? Told = Environment.GetEnvironmentVariable("PLUMB_DOORS_DROP");
+
+        private static readonly ConcurrentDictionary<string, bool> Said =
+            new ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
+
+        /// <summary>Name a door to the process that started this one, once. Only while the file is still
+        /// there: the opener removes it as the window closes, so a process that ends after the window
+        /// writes nowhere and is credited to nobody. Never a failure of the program it is in.</summary>
+        private static void Tell(string entryPoint)
+        {
+            if (!Said.TryAdd(entryPoint, true)) return;
+            try
+            {
+                if (File.Exists(Told)) File.AppendAllText(Told!, entryPoint + "\n");
+            }
+            catch (Exception)
+            {
+                // The fact is withheld, which can cost a test its status and never grant one.
+            }
+        }
+
+        /// <summary>
+        /// A process about to be started from inside a window is told where to put what it enters
+        /// (dev07-1-4-ur9): through its environment, the one channel every process has. Left alone where
+        /// no window is open, and where the start goes through the shell, which takes no environment.
+        /// </summary>
+        internal static void Lend(System.Diagnostics.ProcessStartInfo? info)
+        {
+            try
+            {
+                var scope = Current.Value;
+                if (info == null || info.UseShellExecute || scope == null || scope.Closed) return;
+                var drop = scope.Lent();
+                if (drop != null) info.Environment["PLUMB_DOORS_DROP"] = drop;
+            }
+            catch (Exception)
+            {
+                // A process that is not told is a door not seen, and a start is never refused for it.
+            }
         }
 
         /// <summary>The first instruction of a woven async step: whose own flow, if anyone's, this
@@ -214,6 +260,7 @@ namespace PlumbSpec
         {
             if (!Begun.TryGetValue(name, out var queue) || !queue.TryDequeue(out var scope)) return null;
             scope.Closed = true;
+            scope.Absorb();
             return scope;
         }
 
@@ -240,6 +287,39 @@ namespace PlumbSpec
             public IReadOnlyList<string> EnteredThroughAll()
             {
                 lock (gate) return through.ToArray();
+            }
+
+            private string? drop;
+
+            /// <summary>The file a process the test starts writes the doors it enters to, made the first
+            /// time one is started.</summary>
+            public string? Lent()
+            {
+                lock (gate)
+                {
+                    if (closed) return null;
+                    return drop ??= System.IO.Path.GetTempFileName();
+                }
+            }
+
+            /// <summary>Read as the window closes: what the processes the test started named is the test's,
+            /// and a process that writes after is nobody's (dev07-1-4-sr7). Only the entry is carried,
+            /// never what the far side ran (dev07-1-4-sr8).</summary>
+            public void Absorb()
+            {
+                string? path;
+                lock (gate) { path = drop; drop = null; }
+                if (path == null) return;
+                try
+                {
+                    foreach (var line in System.IO.File.ReadAllLines(path))
+                        if (line.Length > 0) { Through(line); Elsewhere = true; }
+                }
+                catch (Exception)
+                {
+                    // A window nobody wrote to, or one that could not be read: the facts stay what they were.
+                }
+                try { System.IO.File.Delete(path); } catch (Exception) { }
             }
 
             /// <summary>An entry point reached by work the test sent elsewhere.</summary>

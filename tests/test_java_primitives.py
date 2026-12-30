@@ -22,15 +22,20 @@ needs_adapter = pytest.mark.skipif(
     reason="needs a JDK and `mvn -f adapters/java/pom.xml package` to have run")
 
 
-def _run(tmp_path, name: str, source: str, stdin: str = "", *args) -> str:
+def _run(tmp_path, name: str, source: str, stdin: str = "", *args, told: str | None = None) -> str:
     work = tmp_path / name
     (work / "org" / "plumbspec").mkdir(parents=True)
     (work / "org" / "plumbspec" / f"{name}.java").write_text(source)
     built = subprocess.run(["javac", "-cp", str(ADAPTER), "-d", str(work), str(work / "org" / "plumbspec" / f"{name}.java")],
                            capture_output=True, text=True)
     assert built.returncode == 0, built.stderr
+    # Not what a window lent this process: a board runs these tests with its own window open, and a
+    # harness that inherited the drop would read as though a window were open in it (`dev07-1-4-sr7`).
+    clean = {k: v for k, v in os.environ.items() if k not in ("PLUMB_DOORS_DROP", "JAVA_TOOL_OPTIONS")}
+    if told is not None:
+        clean["PLUMB_DOORS_DROP"] = told
     ran = subprocess.run(["java", "-cp", f"{work}{os.pathsep}{ADAPTER}", f"org.plumbspec.{name}", *args],
-                         input=stdin, capture_output=True, text=True, encoding="utf-8")
+                         input=stdin, capture_output=True, text=True, encoding="utf-8", env=clean)
     assert ran.returncode == 0, ran.stderr
     return ran.stdout
 
@@ -373,3 +378,106 @@ def test_an_entry_point_that_cannot_be_wrapped_still_names_itself_when_it_is_ent
     """The wrapper carries the name for an entry point it can wrap; a declared constructor cannot
     be, and its prologue has to say which door it is (`dev07-1-4-ur3`)."""
     assert _run(tmp_path, "NamedCheck", _NAMED).strip() == "true"
+
+
+_CHILDREN = '''package org.plumbspec;
+import java.io.*;
+import java.util.*;
+public class ChildrenCheck {
+    static String say(ProcessBuilder b) {
+        Map<String, String> e = b.environment();
+        return e.get("PLUMB_DOORS_DROP") + " | " + e.get("JAVA_TOOL_OPTIONS");
+    }
+    static void append(String file, String line) throws Exception {
+        FileWriter w = new FileWriter(file, true);
+        w.write(line + "\\n");
+        w.close();
+    }
+    public static void main(String[] a) throws Exception {
+        PlumbFlag.childAgent = "-javaagent:/x/agent.jar=p|t|A#door";
+        ProcessBuilder shut = new ProcessBuilder("true");
+        PlumbFlag.lend(shut);
+        System.out.println("shut " + shut.environment().containsKey("PLUMB_DOORS_DROP"));
+
+        PlumbFlag.reset();
+        PlumbFlag.openWindow();
+        ProcessBuilder open = new ProcessBuilder("true");
+        open.environment().put("JAVA_TOOL_OPTIONS", "-Xmx64m");
+        PlumbFlag.lend(open);
+        PlumbFlag.lend(open);
+        String drop = open.environment().get("PLUMB_DOORS_DROP");
+        System.out.println("open " + (drop != null && new File(drop).isFile()));
+        System.out.println("option " + open.environment().get("JAVA_TOOL_OPTIONS"));
+
+        append(drop, "B#door");
+        append(drop, "A#door");
+        append(drop, "B#door");
+        PlumbFlag.closeWindow();
+        System.out.println("through " + PlumbFlag.throughAll());
+        System.out.println("anywhere " + PlumbFlag.enteredAnywhere());
+        System.out.println("outside " + PlumbFlag.outsideEntry());
+        System.out.println("gone " + !new File(drop).exists());
+
+        append(drop, "Z#late");
+        System.out.println("late " + PlumbFlag.throughAll());
+        PlumbFlag.reset();
+        System.out.println("reset " + PlumbFlag.throughAll() + " " + PlumbFlag.enteredAnywhere());
+    }
+}
+'''
+
+
+@needs_adapter
+@pytest.mark.proves("dev07-1-4", depth="unit")
+def test_a_process_is_lent_the_window_and_what_it_entered_is_read_as_the_window_closes(tmp_path):
+    """`ur9` and `sr7` held at the primitive, apart from any weave (`dev07-1-4`).
+
+    A process started while a window is open is told where to put the doors it enters, and which
+    agent to carry; one started with no window open is told nothing. What it wrote is read when the
+    window closes, each door once and in the order first named, and counts as an entry through a door
+    though no thread of this process entered one. A process that writes after the window closed is
+    credited to nobody, and the next window starts clean.
+    """
+    said = {line.split(" ", 1)[0]: line.split(" ", 1)[1]
+            for line in _run(tmp_path, "ChildrenCheck", _CHILDREN).splitlines()}
+    assert said["shut"] == "false"
+    assert said["open"] == "true"
+    assert said["option"] == "-Xmx64m -javaagent:/x/agent.jar=p|t|A#door", "lent once, after what was there"
+    assert said["through"] == "[B#door, A#door]"
+    assert said["anywhere"] == "true"
+    assert said["outside"] == "false"
+    assert said["gone"] == "true"
+    assert said["late"] == "[B#door, A#door]"
+    assert said["reset"] == "[] false"
+
+
+_TELLS = '''package org.plumbspec;
+public class TellsCheck {
+    public static void main(String[] a) {
+        PlumbFlag.entered("B#door");
+        PlumbFlag.entered("A#door");
+        PlumbFlag.entered("B#door");
+    }
+}
+'''
+
+
+@needs_adapter
+@pytest.mark.proves("dev07-1-4", depth="unit")
+def test_a_process_names_each_door_once_while_the_window_is_open_and_writes_nowhere_after(tmp_path):
+    """The other side of `sr7`: a process told where to put its doors does it once for each, and only
+    for as long as the file it was told about is there.
+
+    The opener removes the file as the window closes, so a process that ends after the window finds
+    nothing to write to and credits nobody. Creating it again would put a door into a window that is
+    shut, and the next test to open one at the same place would be credited with it.
+    """
+    open_window = tmp_path / "drop.txt"
+    open_window.write_text("")
+    _run(tmp_path, "TellsCheck", _TELLS, told=str(open_window))
+    assert open_window.read_text().splitlines() == ["B#door", "A#door"]
+
+    shut = tmp_path / "gone.txt"
+    (tmp_path / "after").mkdir()
+    _run(tmp_path / "after", "TellsCheck", _TELLS, told=str(shut))
+    assert not shut.exists(), "a process that ends after the window wrote where nobody was reading"

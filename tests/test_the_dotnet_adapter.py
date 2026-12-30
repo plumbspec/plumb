@@ -11,8 +11,8 @@ at the top of every production method,
 wraps each declared entry point so its window closes on every way out, and opens each test's window
 in the test's own code — VSTest reports a test from another thread than the one running it, and
 xUnit runs test classes at once. Hand-offs are retargeted to shims that carry the window, and each
-async step says whose flow it resumes, so work sent elsewhere reads `dispatched` and work awaited
-stays the test's own. A read of the artifact is seen where the test makes it, from a fixed list of ways to read a
+async step says whose flow it resumes, so a door entered by work sent elsewhere is the test's all
+the same (`dev07-1-4-ur9`), and work awaited stays the test's own. A read of the artifact is seen where the test makes it, from a fixed list of ways to read a
 file or a type's members (`dev07-1-3-sr19`), so a test that reads it and runs none of it reads `inert`, and one that reads
 it where the adapter is not looking reads `untouched` (`dev07-1-3-u12`).
 
@@ -169,7 +169,7 @@ def test_the_dotnet_adapter_runs_a_suite_and_reports_what_the_runner_said(board)
         f"{results}")
 
     # Work handed off through a shim does what it did unwoven: each of those tests checks its answer.
-    handed = {"APP-2", "APP-8", "DIS-1", "DIS-2", "DIS-3", "DIS-4", "DIS-5", "DIS-6", "OWN-1"}
+    handed = {"APP-2", "APP-8", "DIS-1", "DIS-2", "DIS-3", "DIS-4", "DIS-5", "DIS-6", "DIS-7", "OWN-1"}
     assert {sid: results.get(sid) for sid in handed} == {sid: ["passed"] for sid in handed}, (
         "a test whose work was handed off through the weave's shims no longer passes — the shim "
         f"changed what the hand-off did: {results}")
@@ -250,16 +250,19 @@ EXPECTED = {
     "Sample.Tests.GroundingTests.AnEntryPointThatThrowsStillGrounds": "grounded",
     "Sample.Tests.DrivingAlongside.DrivesTheEntryPointWhileAnotherTestWaits": "grounded",
     "Sample.Tests.WaitingAlongside.TouchesNothingWhileAnotherTestDrives": "untouched",
-    # Work leaving the test (`dev07-1-4-ur1.5`): handed to another thread and arriving, or only seen
-    # leaving, is `dispatched`; work the test awaits is its own.
-    "Sample.Tests.HandOffTests.HandsTheEntryPointToThePool": "dispatched",
-    "Sample.Tests.HandOffTests.StartsAThreadThatDrivesTheEntryPoint": "dispatched",
-    "Sample.Tests.HandOffTests.QueuesTheEntryPointToThePool": "dispatched",
+    # Work leaving the test (`dev07-1-4-ur9`): an entry point entered by work the test handed to
+    # another thread, while its window was open, grounds it as a call would. Work only seen leaving
+    # and reaching nothing is `dispatched`; work the test awaits is its own.
+    "Sample.Tests.HandOffTests.HandsTheEntryPointToThePool": "grounded",
+    "Sample.Tests.HandOffTests.StartsAThreadThatDrivesTheEntryPoint": "grounded",
+    "Sample.Tests.HandOffTests.QueuesTheEntryPointToThePool": "grounded",
     "Sample.Tests.HandOffTests.HandsOffWorkThatReachesNothing": "dispatched",
-    "Sample.Tests.HandOffTests.HandsOffAsyncWorkThatDrivesTheEntryPointAfterAnAwait": "dispatched",
-    "Sample.Tests.HandOffTests.StartsWorkFromTheFactory": "dispatched",
-    "Sample.Tests.HandOffTests.ATimerTheWeaveCannotSeeDrivesTheEntryPoint": "dispatched",
-    "Sample.Tests.HandOffTests.CallsProductionThatHandsTheEntryPointOff": "dispatched",
+    "Sample.Tests.HandOffTests.HandsOffAsyncWorkThatDrivesTheEntryPointAfterAnAwait": "grounded",
+    "Sample.Tests.HandOffTests.StartsWorkFromTheFactory": "grounded",
+    "Sample.Tests.HandOffTests.ATimerTheWeaveCannotSeeDrivesTheEntryPoint": "grounded",
+    "Sample.Tests.HandOffTests.CallsProductionThatHandsTheEntryPointOff": "grounded",
+    # A process the test started takes the door in a runtime of its own (`ur9`, `sr7`).
+    "Sample.Tests.HandOffTests.StartsAProcessThatTakesTheEntryPoint": "grounded",
     "Sample.Tests.HandOffTests.AwaitsThenDrivesTheEntryPoint": "grounded",
     "Sample.Tests.WindowTests.AwaitsAnAsyncEntryPoint": "grounded",
     "Sample.Tests.WindowTests.WaitsOnAnAsyncEntryPoint": "grounded",

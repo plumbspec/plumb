@@ -2,6 +2,21 @@
 
 What each release gives you, and what to change to take it.
 
+## Unreleased — the JVM and .NET take a request another thread or process served as the test's
+
+The same rule, on the other two adapters. A door a test's work enters on another thread reads `grounded` and is named in
+`entered_through`, where the JVM and .NET read it `dispatched` and the story stopped short of `PROVEN`. `dispatched` is what is
+left: work seen leaving that arrived at no door. And a process the test starts is seen too. On the JVM, `ProcessBuilder.start`
+lends the open window to the process, which is told where to put the doors it enters and, if it is a JVM, carries the agent
+(through `JAVA_TOOL_OPTIONS`, so such a process prints the JVM's own `Picked up JAVA_TOOL_OPTIONS` line on its stderr). On .NET,
+`Process.Start` does the same and the run sets `DOTNET_STARTUP_HOOKS` for every process it starts.
+
+That last one fixes a failure that was not about grounding. A .NET program a test started as a shell would, with your production
+code in it, died on `FileNotFoundException` for `PlumbSpec.Adapter` at the first door it reached, because the weave called
+into an assembly that process could not find. It finds it now, whether or not the test went through `Process.Start`. A project
+that starts its own programs from tests, on either runtime, should declare each as an entry point and expect the stories their
+tests prove to read `PROVEN` for the first time.
+
 ## Unreleased — a front door entered on another thread or in another process is the test's
 
 A test that sends a request to a server, or starts a process that runs your command, used to read as having run nothing

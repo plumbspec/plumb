@@ -156,6 +156,8 @@ def _run(config: Path, work: Path, *extra: str, project: Path = SAMPLE
     supplied = dotnet_launcher._engine_libraries(_engine(project), config.parent / "lib", told.append)
     assert supplied is not None, told
     variables.update(supplied)
+    # And what lets a process the suite starts find the probe the weave calls (`dev07-1-4-sr7`).
+    variables["DOTNET_STARTUP_HOOKS"] = dotnet_launcher._hooks(str(COLLECTOR))
     settings.write_text(
         "<RunSettings><RunConfiguration><EnvironmentVariables>"
         + "".join(f"<{k}>{v}</{k}>" for k, v in variables.items())
@@ -236,7 +238,7 @@ def net10_sample(tmp_path_factory) -> Path:
     """The sample's suite at .NET 10 with a current test SDK — and so a newer engine — in a copy,
     because retargeting it in place would rewrite the floor sample's own restore."""
     root = tmp_path_factory.mktemp("net10")
-    for part in ("sample/App", "sample/Tests", "annotations"):
+    for part in ("sample/App", "sample/Child", "sample/Tests", "annotations"):
         shutil.copytree(REPO / "adapters" / "dotnet" / part, root / part,
                         ignore=shutil.ignore_patterns("bin", "obj"))
     shutil.copy(REPO / "adapters" / "dotnet" / "global.json", root / "global.json")

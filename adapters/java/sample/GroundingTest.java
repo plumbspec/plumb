@@ -19,6 +19,27 @@ class GroundingTest {
     }
 
     @Test
+    @Proves(value = "APP-8", depth = "wiring")
+    void handsOffWorkThatReachesNothing() throws Exception {
+        // Work leaves for a thread this run is not following and arrives at no entry point. That is
+        // what `dispatched` is for: the hand-off was seen and nothing was seen to come of it, so the
+        // answer is neither `grounded` nor the definite negative `ungrounded`.
+        assert App.POOL.submit(() -> 1).get() == 1;
+    }
+
+    @Test
+    @Proves(value = "APP-9", depth = "wiring")
+    void startsAProcessThatTakesTheEntryPoint() throws Exception {
+        // A process hand-off is an entry point, not an absence (`dev07-1-4-ur9`): the child enters
+        // the door in a JVM of its own, and the door is this test's all the same.
+        String java = System.getProperty("java.home") + "/bin/java";
+        Process child = new ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), "App", "2")
+                .redirectErrorStream(true).start();
+        while (child.getInputStream().read() >= 0) { }
+        assert child.waitFor() == 0;
+    }
+
+    @Test
     @Proves(value = "APP-5", depth = "wiring")
     void drivesTheEntryPointWithoutCheckingIt() throws Exception {
         // Grounds exactly as APP-1 does and would not notice the answer changing. Grounding

@@ -1,3 +1,6 @@
+using System;
+using System.Diagnostics;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using PlumbSpec;
@@ -71,6 +74,24 @@ namespace Sample.Tests
             using var done = new ManualResetEventSlim();
             using var timer = new Timer(_ => { App.HandleRequest(1); done.Set(); }, null, 0, Timeout.Infinite);
             done.Wait();
+        }
+
+        /// <summary>A process the test starts takes the entry point in a runtime of its own, and the door is
+        /// the test's all the same (dev07-1-4-ur9): a process hand-off is an entry point, not an absence.</summary>
+        [Fact]
+        [Proves("DIS-7", "wiring")]
+        public void StartsAProcessThatTakesTheEntryPoint()
+        {
+            var child = Path.Combine(AppContext.BaseDirectory, "Child.dll");
+            var start = new ProcessStartInfo(Environment.ProcessPath!, "\"" + child + "\" 2")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            using var process = Process.Start(start)!;
+            var said = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
+            process.WaitForExit();
+            Assert.True(process.ExitCode == 0, "the process exited " + process.ExitCode + ": " + said);
         }
 
         /// <summary>Production hands the work off, not the test.</summary>

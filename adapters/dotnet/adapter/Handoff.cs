@@ -38,6 +38,22 @@ namespace PlumbSpec
     /// </remarks>
     public static class Handoff
     {
+        /// <summary>A process started from inside a window is lent the window (dev07-1-4-ur9): told where
+        /// to put what it enters. Not a hand-off of the window's work, so nothing is marked as sent.</summary>
+        [StandsInFor(typeof(System.Diagnostics.Process), nameof(System.Diagnostics.Process.Start))]
+        public static System.Diagnostics.Process? Start(System.Diagnostics.ProcessStartInfo info)
+        {
+            Probe.Lend(info);
+            return System.Diagnostics.Process.Start(info);
+        }
+
+        [StandsInFor(typeof(System.Diagnostics.Process), nameof(System.Diagnostics.Process.Start), Call.Instance)]
+        public static bool Start(System.Diagnostics.Process process)
+        {
+            Probe.Lend(process.StartInfo);
+            return process.Start();
+        }
+
         [StandsInFor(typeof(Task), nameof(Task.Run))]
         public static Task Run(Action action) => Task.Run(Probe.Carry(action));
 

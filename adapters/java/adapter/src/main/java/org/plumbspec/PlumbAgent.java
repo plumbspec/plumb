@@ -45,6 +45,7 @@ public final class PlumbAgent {
         // The same declaration the weaver gets, matched against what a read names (`dev07-4-2`).
         PlumbFlag.declareProduction(production.toArray(new String[0]));
         PlumbFlag.armed = true;
+        PlumbFlag.agentArgs = entryPoints.isEmpty() ? null : args;
         inst.addTransformer(new Surface(new Pointcut(production, testRoots, entryPoints, scoping, edges)), true);
         dispatchPrimitives(inst);
     }

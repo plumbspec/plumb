@@ -146,7 +146,7 @@ def test_every_probe_the_advice_calls_is_one_the_flag_declares():
         "closes scopes every later test's mutation to whatever the first one drove")
 
     listener = (SOURCES / "PlumbListener.java").read_text()
-    assert "PlumbFlag.ran" in listener and "PlumbFlag.enteredOn" in listener, (
+    assert "PlumbFlag.ran" in listener and "PlumbFlag.enteredAnywhere" in listener, (
         "the listener has to read what the agent writes, or grounding is decided by a field that "
         "nothing sets")
     assert "PlumbFlag.wiredHere()" in listener, (
@@ -687,7 +687,9 @@ def test_the_reference_project_boards_the_way_it_is_built_to(mutated):
     said = {sid: story["status"] for sid, story in mutated["stories"].items()}
     assert said == {
         "APP-1": "proven",                        # drives the entry point and checks the answer
-        "APP-2": "passed-wiring-not-verified",    # reaches it on a pool thread — dispatched
+        "APP-2": "proven",                        # a pool thread takes the entry point — its own (ur9)
+        "APP-8": "passed-wiring-not-verified",    # hands work off that reaches nothing — dispatched
+        "APP-9": "proven",                        # a process it started takes the entry point — its own (ur9)
         "APP-3": "unproven",                      # drives production reaching no entry point
         "APP-4": "proven",                        # structural: inspects, runs nothing
         "APP-5": "proven",                        # drives the entry point without checking it
@@ -819,9 +821,15 @@ def test_a_test_names_the_door_it_came_in_through_and_whether_it_ran_past_it(wri
     door = ["App#handleRequest"]
     expected = {
         "APP-1": ("grounded", door, False),
-        "APP-2": ("dispatched", door, False),
+        # Served on a thread that was not the test's while its window was open: the door is its own
+        # (`dev07-1-4-ur9`), so the pool that already existed grounds it as a call would.
+        "APP-2": ("grounded", door, False),
         "APP-3": ("ungrounded", [], True),
         "APP-5": ("grounded", door, False),
+        # Work seen leaving and arriving nowhere: the one thing `dispatched` still says.
+        "APP-8": ("dispatched", [], False),
+        # A process the test started took the door in a JVM of its own, and it is still the test's.
+        "APP-9": ("grounded", door, False),
         # Back out through the door and then on: the window closed when the entry point returned.
         "APP-7": ("grounded", door, True),
     }
