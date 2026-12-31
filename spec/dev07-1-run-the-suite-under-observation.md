@@ -1,6 +1,6 @@
 # dev07-1 · run the suite under observation
 
-**Last updated** 2026-12-30 v18
+**Last updated** 2026-12-30 v19
 
 A sub-flow of [dev07 · run plumb](dev07-run-plumb.md). Entered when plumb is run, carrying the
 configuration, the annotations and the working tree. Exits to `dev07-3 · collect what the run
@@ -12,7 +12,6 @@ flowchart TD
 
     MATCH[<b>dev07-1-1</b> · check the runtime is the build's]:::process
     REFUSED[/<b>REFUSED</b> · the mismatch is named, before the suite<br/>is launched — fix it and run again/]:::bad
-    VERS[<b>dev07-1-2</b> · check which version wrote the tree's state]:::process
     TRACE[<b>dev07-1-3</b> · trace each citing test]:::process
     PROG[<b>dev07-1-5</b> · say how far the run has got]:::process
     NAME[<b>dev07-1-4</b> · name what each test did]:::process
@@ -21,7 +20,7 @@ flowchart TD
 
     IN --> MATCH
     MATCH -->|"the runtimes do not match"| REFUSED
-    MATCH -->|"the runtimes match"| VERS --> TRACE --> PROG --> NAME --> OUT
+    MATCH -->|"the runtimes match"| TRACE --> PROG --> NAME --> OUT
 
     classDef terminal fill:#eef0ee,stroke:#52514e,color:#0b0b0b;
     classDef process fill:#e9eef5,stroke:#2a78d6,color:#0b0b0b;
@@ -70,36 +69,6 @@ flowchart TD
 
 #### Non-Functional Requirements
   * dev07-1-1-nfr1 - a refusal says how to proceed anyway, and what proceeding costs
-
-#### Unknowns
-
-
----
-
-### dev07-1-2 · check which version wrote the tree's state
-
-> **As a developer who has just upgraded I want to be told when my tree still holds the last
-> version's derived state, so that I read a board the upgrade explains.**
-
-#### Information
-
-| Information | IO | Description | Required | Provenance |
-|---|---|---|---|---|
-| dev07-1-2-inf1 | In | `config` | yes | parent |
-| dev07-1-2-inf2 | In | `stamped_version` | optional | observed |
-| dev07-1-2-inf3 | Out | `run_condition` | optional | derived |
-
-#### User Requirements
-  * dev07-1-2-ur1 - a version difference is said before the board is read, and names the remedy
-  * dev07-1-2-ur2 - plumb offers to clear what it wrote; what the build tool wrote is named and
-    never deleted
-
-#### System Requirements
-  * dev07-1-2-sr1 - plumb stamps its version on everything it writes
-  * dev07-1-2-sr2 - the stamp is compared against the running version before the board renders
-
-#### Non-Functional Requirements
-  * dev07-1-2-nfr1 - a version difference is a condition and never a refusal
 
 #### Unknowns
 

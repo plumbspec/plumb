@@ -1,6 +1,6 @@
 # dev07 · run plumb — the proving pipeline
 
-**Last updated** 2026-12-30 v21
+**Last updated** 2026-12-30 v22
 
 A sub-flow of [A developer's workflow](developer-day.md). Entered from `dev05 · annotate and write the tests`
 (through `dev06-1` where the code needs a name the story's words do not give), carrying the
@@ -65,7 +65,6 @@ Drills down into [dev07-1 · run the suite under observation](dev07-1-run-the-su
 | dev07-1-inf08 | Out | `citation.entered_through` | yes | observed |
 | dev07-1-inf09 | Out | `citation.reached_outside_entry` | yes | observed |
 | dev07-1-inf10 | Out | `citation.elapsed` | optional | observed |
-| dev07-1-inf11 | Out | `run_condition` | optional | derived |
 
 #### User Requirements
   * dev07-1-ur1 - a suite that runs across several processes is observed as it is run: the board is the one the
@@ -202,6 +201,7 @@ Drills down into [dev07-5 · report it](dev07-5-report-it.md).
 | dev07-5-inf4 | In | `citation` | yes | dev07-3 |
 | dev07-5-inf5 | In | `absent_adapter` | optional | dev07-3 |
 | dev07-5-inf3 | Out | `board` | yes | derived |
+| dev07-5-inf6 | Out | `run_condition` | optional | derived |
 
 #### User Requirements
 
