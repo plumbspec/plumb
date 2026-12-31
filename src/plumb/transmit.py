@@ -167,7 +167,8 @@ def push_series(store: Path, enrolment_path: Path | None = None,
 
     from plumb.transport import for_capability, variables
 
-    # This capability's own destination, so a team self-hosting a holder is not thereby choosing
+    # What is handed over is presented with the credential of the destination it is addressed to
+    # (`dev07-6-2-1-3`). This capability's own destination, so a team self-hosting a holder is not thereby choosing
     # who answers its support (`dev07-6-2-1-D1`). An enrolment still answers where nothing more specific
     # is named, so a project that had one keeps pushing exactly where it did.
     destination = for_capability("series", enrolment_path=enrolment_path,

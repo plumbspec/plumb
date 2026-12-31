@@ -1,9 +1,9 @@
 # dev03 · open a session
 
-**Last updated** 2026-10-26 v7
+**Last updated** 2026-12-30 v8
 
-A sub-flow of [A developer's workflow](developer-day.md). Entered from `dev02 · clarify what the
-story means`, carrying `story.id`. Exits to `dev04 · pull the working branch`, carrying a cursor, the
+A sub-flow of [A developer's workflow](developer-day.md). Entered from the workflow once plumb is
+set up, carrying `story.id`. Exits to `dev05 · annotate and write the tests`, carrying a cursor, the
 state of the trees and — where the project keeps a series — an opening reading.
 
 ```mermaid

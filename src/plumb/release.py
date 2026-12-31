@@ -13,6 +13,9 @@ A :class:`Release` is the first three in the one order that is safe: the checksu
 then the file. Everything it refuses is a :class:`Refused`, so a caller that has its own sentence for an
 unreachable site or a platform not yet built catches those and passes the rest on as they are.
 
+A release that is both verified and unsigned at once is a contradiction and is refused (`dev00-1-1-ur04`); the
+checksum always runs and the signature where it can (`dev00-1-1-nfr1`).
+
 This module knows no language and no launcher, and imports nothing from the package.
 """
 

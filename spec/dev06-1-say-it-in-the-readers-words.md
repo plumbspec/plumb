@@ -1,13 +1,12 @@
 # dev06-1 · say it in the reader's words
 
-**Last updated** 2026-10-26 v3
+**Last updated** 2026-12-30 v4
 
 What somebody implementing a story does where the story's words and the names the code will use
 differ: name the inside so it outlives any one audience, and carry each audience's word at the edge.
 
-Entered from [dev06 · do the work](developer-day.md); the words the chapter itself uses are settled
-in goldspec's [spe6-2-3-1 · share a word across owners](https://github.com/plumbspec/goldspec/blob/master/spec/spe6-2-3-1-share-a-word-across-owners.md),
-which is the other half and is about two specs rather than a spec and its code.
+Entered from [A developer's workflow](developer-day.md), where the code needs a name the story's
+words do not give.
 
 ```mermaid
 flowchart TD

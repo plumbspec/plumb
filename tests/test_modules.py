@@ -490,3 +490,54 @@ def test_what_the_module_builds_on_did_not_leave_with_the_capability():
 
     assert published().get("transport") == TRANSPORT_VERSION, (
         "the surface the support module declares it speaks went out with the capability")
+
+
+_CITES_THE_CORE_AND_A_MODULE = '''
+import pytest
+
+@pytest.mark.proves("APP-1", depth="unit")
+def test_the_core():
+    from {pkg}.core import double
+    assert double(2) == 4
+
+@pytest.mark.proves("MODX-1", depth="unit")
+def test_the_module():
+    from {pkg}.core import double
+    assert double(3) == 6
+'''
+
+
+@pytest.mark.proves("dev08-1-3", depth="wiring")
+def test_a_modules_own_namespace_shares_the_board_and_a_module_without_one_is_refused_nothing(
+        tmp_path, monkeypatch, capsys):
+    """`ur1` and `ur2`, through `main` and a board.
+
+    A module author who keeps a spec names it as a namespace beside the core's, and what their tests
+    cite is proven the way the core's is: on the same board, by the same reading, with nothing about
+    either being asked of a directory. A module that keeps no spec has nothing to declare and is
+    mounted and run like any other, which is what "the author's choice" has to mean for it to be one.
+    """
+    from test_end_to_end import board_from, project
+
+    (tmp_path / "keeps").mkdir()
+    keeps = project(tmp_path / "keeps", _CITES_THE_CORE_AND_A_MODULE,
+                    config='adapter = "python"\nspecs = ["APP", "MODX"]\nproduction = ["src/{pkg}"]\n')
+    board = board_from(monkeypatch, capsys, keeps)
+    assert set(board["stories"]) == {"APP-1", "MODX-1"}, "the module's namespace is on the core's board"
+    core, module = board["stories"]["APP-1"], board["stories"]["MODX-1"]
+    assert module["status"] == core["status"] != "unproven", "and its claims are read the way the core's are"
+    assert module["label"] == core["label"]
+    assert [e["grounding"] for e in module["evidence"]] == [e["grounding"] for e in core["evidence"]]
+
+    _a_stranger(tmp_path, monkeypatch,
+                "DECLARATION = Declaration(name='stranger', version='0.1.0', surfaces={},\n"
+                "                          verbs=(Verb('stranger', 'keeps no spec', lambda a: 0),))\n")
+    from plumb.modules import discover
+
+    found = {m.name: m for m in discover(reserved={"board"})}
+    assert found["stranger"].refused == "", f"a module that keeps no spec was refused: {found['stranger'].refused}"
+
+    (tmp_path / "bare").mkdir()
+    bare = project(tmp_path / "bare", _CITES_THE_CORE_AND_A_MODULE.replace("MODX-1", "APP-2"))
+    answer = board_from(monkeypatch, capsys, bare)
+    assert set(answer["stories"]) == {"APP-1", "APP-2"}, "a project that declares no namespace boards as it always did"

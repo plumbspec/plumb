@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from unlent import unlent
+
 REPO = Path(__file__).resolve().parent.parent
 ADAPTER = REPO / "adapters" / "java" / "adapter" / "target" / "classes"
 
@@ -31,11 +33,8 @@ def _run(tmp_path, name: str, source: str, stdin: str = "", *args, told: str | N
     assert built.returncode == 0, built.stderr
     # Not what a window lent this process: a board runs these tests with its own window open, and a
     # harness that inherited the drop would read as though a window were open in it (`dev07-1-4-sr7`).
-    clean = {k: v for k, v in os.environ.items() if k not in ("PLUMB_DOORS_DROP", "JAVA_TOOL_OPTIONS")}
-    if told is not None:
-        clean["PLUMB_DOORS_DROP"] = told
-    ran = subprocess.run(["java", "-cp", f"{work}{os.pathsep}{ADAPTER}", f"org.plumbspec.{name}", *args],
-                         input=stdin, capture_output=True, text=True, encoding="utf-8", env=clean)
+    ran = subprocess.run(unlent(["java", "-cp", f"{work}{os.pathsep}{ADAPTER}", f"org.plumbspec.{name}", *args], told or ""),
+                         input=stdin, capture_output=True, text=True, encoding="utf-8")
     assert ran.returncode == 0, ran.stderr
     return ran.stdout
 

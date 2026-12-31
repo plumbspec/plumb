@@ -1,6 +1,6 @@
 # A developer's workflow
 
-**Last updated** 2026-12-26 v13
+**Last updated** 2026-12-30 v14
 
 What a developer does, from picking up work to closing it. This is the corpus's main flow: every
 other chapter expands one of its steps, and its file name says which. This is framed as an agile
@@ -13,13 +13,9 @@ flowchart TD
     INSTQ{is plumb set up<br/>for this project?}:::question
     ADO[[<b>dev00-1</b> · bring plumb to a project<br/>▸ drills down]]:::subroutine
 
-    TAKE[<b>dev01</b> · take a story from the sprint backlog]:::process
-    ASK[<b>dev02</b> · clarify what the story means]:::process
     OPENQ{work in sessions?}:::question
     OPEN[[<b>dev03</b> · open a session<br/>▸ drills down]]:::subroutine
-    PULL[<b>dev04</b> · pull the working branch]:::process
     TEST[<b>dev05</b> · annotate and write the tests]:::process
-    WORK[<b>dev06</b> · do the work]:::process
     NAMEQ{does the code need a name<br/>the story's words do not give?}:::question
     LEX[[<b>dev06-1</b> · say it in the reader's words<br/>▸ drills down]]:::subroutine
 
@@ -28,7 +24,6 @@ flowchart TD
     CONF[<b>dev08</b> · update the plumb configuration]:::process
     LACKQ{does plumb lack what<br/>the story needs?}:::question
     MOD[[<b>dev08-1</b> · contribute a module<br/>▸ drills down]]:::subroutine
-    COMMIT[<b>dev09</b> · commit, naming the story]:::process
     MORE{more to do on this story?}:::question
 
     CLOSEQ{is a session open?}:::question
@@ -38,20 +33,19 @@ flowchart TD
     DONE([<b>END</b> · the story closes with derived proof rather than on authored status]):::good
 
     START --> INSTQ
-    INSTQ -->|no| ADO --> TAKE
-    INSTQ -->|yes| TAKE
-    TAKE --> ASK --> OPENQ
-    OPENQ -->|yes| OPEN --> PULL
-    OPENQ -->|no| PULL
-    PULL --> TEST --> WORK --> NAMEQ
+    INSTQ -->|no| ADO --> OPENQ
+    INSTQ -->|yes| OPENQ
+    OPENQ -->|yes| OPEN --> TEST
+    OPENQ -->|no| TEST
+    TEST --> NAMEQ
     NAMEQ -->|yes| LEX --> RUN
     NAMEQ -->|no| RUN
     RUN --> JUDGE
     JUDGE -->|"proven at the wrong depth"| CONF --> LACKQ
     LACKQ -->|yes| MOD --> RUN
     LACKQ -->|no| RUN
-    JUDGE -->|"not proven yet"| WORK
-    JUDGE -->|yes| COMMIT --> MORE
+    JUDGE -->|"not proven yet"| TEST
+    JUDGE -->|yes| MORE
     MORE -->|yes| TEST
     MORE -->|no| CLOSEQ
     CLOSEQ -->|yes| CLOSE --> PUSH
@@ -117,56 +111,6 @@ flowchart TD
 
 ---
 
-### dev01 · take a story from the sprint backlog
-
-> **As a developer starting work I want to take the next thing the team agreed on, so that what I
-> build is what was asked for rather than what I noticed.**
-
-#### Information
-
-| Information | IO | Description | Required | Provenance |
-|---|---|---|---|---|
-| dev01-inf1 | In | `sprint_backlog` | yes | authored |
-| dev01-inf2 | Out | `story.id` | yes | derived |
-
-#### User Requirements
-  * dev01-ur1 - the story taken is named by the id the team's own list gives it, and by no id
-    plumb made up
-
-#### System Requirements
-
-#### Non-Functional Requirements
-  * dev01-nfr1 - plumb never decides what is on that list or its order
-
-#### Unknowns
-
----
-
-### dev02 · clarify what the story means
-
-> **As a developer holding a story I want its ambiguities settled before I write anything, so that I
-> am not building my own reading of it.**
-
-#### Information
-
-| Information | IO | Description | Required | Provenance |
-|---|---|---|---|---|
-| dev02-inf1 | In | `story.id` | yes | dev01 |
-| dev02-inf2 | Out | `clarified_story` | yes | authored |
-
-#### User Requirements
-  * dev02-ur1 - an ambiguity is settled with whoever owns the story, before a test is written
-
-#### System Requirements
-
-#### Non-Functional Requirements
-
-#### Unknowns
-  * dev02-u1 - Amending a shared specification is not something one developer does alone, and nothing
-    here says who agrees to it
-
----
-
 ### dev03 · open a session
 
 > **As a developer returning to work I want to be told where the last session stopped and whether the
@@ -178,7 +122,7 @@ flowchart TD
 |---|---|---|---|---|
 | dev03-inf1 | In | `config.cursor` | yes | parent |
 | dev03-inf2 | In | `config.repos` | yes | parent |
-| dev03-inf3 | In | `story.id` | yes | dev01 |
+| dev03-inf3 | In | `story.id` | yes | authored |
 | dev03-inf4 | In | `board` | optional | observed |
 | dev03-inf5 | Out | `cursor` | yes | derived |
 | dev03-inf6 | Out | `tree_state` | yes | derived |
@@ -200,30 +144,6 @@ flowchart TD
 
 ---
 
-### dev04 · pull the working branch
-
-> **As a developer about to write code I want the branch current, so that what I prove is proven
-> against what everybody else already has.**
-
-#### Information
-
-| Information | IO | Description | Required | Provenance |
-|---|---|---|---|---|
-| dev04-inf1 | In | `clarified_story` | yes | dev02 |
-| dev04-inf2 | Out | `working_tree` | yes | derived |
-
-#### User Requirements
-  * dev04-ur1 - a story the branch's tests cite that the pull renamed or removed is reconciled
-    before new tests are written against it
-
-#### System Requirements
-
-#### Non-Functional Requirements
-
-#### Unknowns
-
----
-
 ### dev05 · annotate and write the tests
 
 > **As a developer I want the tests to exist before the code does, so that the work is aimed at
@@ -233,8 +153,8 @@ flowchart TD
 
 | Information | IO | Description | Required | Provenance |
 |---|---|---|---|---|
-| dev05-inf1 | In | `story.id` | yes | dev01 |
-| dev05-inf2 | In | `working_tree` | yes | dev04 |
+| dev05-inf1 | In | `story.id` | yes | authored |
+| dev05-inf2 | In | `working_tree` | yes | authored |
 | dev05-inf3 | Out | `test_suite` | yes | authored |
 | dev05-inf4 | Out | `annotation` | yes | authored |
 
@@ -255,33 +175,6 @@ flowchart TD
 
 ---
 
-### dev06 · do the work
-
-> **As a developer I want to build the thing the story asks for, so that the end-user gets their functionality.**
-
-#### Information
-
-| Information | IO | Description | Required | Provenance |
-|---|---|---|---|---|
-| dev06-inf1 | In | `story.id` | yes | dev01 |
-| dev06-inf2 | In | `test_suite` | yes | dev05 |
-| dev06-inf3 | Out | `working_tree` | yes | authored |
-
-Where the story's words and the code's names differ, the work goes through
-[dev06-1 · say it in the reader's words](dev06-1-say-it-in-the-readers-words.md).
-
-#### User Requirements
-  * dev06-ur1 - the work is aimed at tests that already exist
-
-#### System Requirements
-
-#### Non-Functional Requirements
-
-#### Unknowns
-
-
----
-
 ### dev06-1 · say it in the reader's words
 
 > **As a developer I want a name for what the code holds that outlives the story's audience, so
@@ -291,7 +184,7 @@ Where the story's words and the code's names differ, the work goes through
 
 | Information | IO | Description | Required | Provenance |
 |---|---|---|---|---|
-| dev06-1-inf1 | In | `story.id` | yes | dev01 |
+| dev06-1-inf1 | In | `story.id` | yes | authored |
 | dev06-1-inf2 | Out | `implementation_name` | yes | derived |
 
 #### User Requirements
@@ -316,10 +209,10 @@ Where the story's words and the code's names differ, the work goes through
 |---|---|---|---|---|
 | dev07-inf1 | In | `config` | yes | parent |
 | dev07-inf2 | In | `annotation` | yes | dev05 |
-| dev07-inf3 | In | `working_tree` | yes | dev06 |
+| dev07-inf3 | In | `working_tree` | yes | authored |
 | dev07-inf4 | Out | `board` | yes | derived |
 | dev07-inf5 | Out | `manifest` | yes | generated |
-| dev07-inf6 | In | `story.id` | yes | dev01 |
+| dev07-inf6 | In | `story.id` | yes | authored |
 | dev07-inf7 | Out | `series` | optional | derived |
 | dev07-inf8 | Out | `run_condition` | optional | derived |
 
@@ -384,34 +277,6 @@ Where the story's words and the code's names differ, the work goes through
 
 ---
 
-### dev09 · commit, naming the story
-
-> **As a developer whose work is proven I want the commit to name the story, so that the proof, the
-> code and the claim travel together.**
-
-#### Information
-
-| Information | IO | Description | Required | Provenance |
-|---|---|---|---|---|
-| dev09-inf1 | In | `working_tree` | yes | dev06 |
-| dev09-inf2 | In | `board` | yes | dev07 |
-| dev09-inf3 | In | `story.id` | yes | dev01 |
-| dev09-inf4 | Out | `commit` | yes | authored |
-
-#### User Requirements
-  * dev09-ur1 - the commit names the story
-
-#### System Requirements
-
-#### Non-Functional Requirements
-  * dev09-nfr1 - the commit follows the board rather than preceding it
-  * dev09-nfr2 - committing is frequent, so a working session is a sequence of proven steps
-
-#### Unknowns
-
-
----
-
 ### dev10 · close the session
 
 > **As a developer returning to work I want the last session to have left a cursor and committed
@@ -424,10 +289,10 @@ Where the story's words and the code's names differ, the work goes through
 | dev10-inf01 | In | `cursor` | yes | dev03 |
 | dev10-inf02 | In | `board` | yes | dev07 |
 | dev10-inf03 | In | `reading` | optional | dev03 |
-| dev10-inf04 | In | `commit` | yes | dev09 |
+| dev10-inf04 | In | `commit` | yes | authored |
 | dev10-inf05 | In | `tree_state` | yes | dev03 |
 | dev10-inf06 | In | `manifest` | yes | dev07 |
-| dev10-inf07 | In | `story.id` | yes | dev01 |
+| dev10-inf07 | In | `story.id` | yes | authored |
 | dev10-inf08 | Out | `delta` | optional | derived |
 | dev10-inf09 | Out | `cursor` | yes | derived |
 | dev10-inf10 | Out | `bracketed_transition` | optional | derived |
@@ -453,8 +318,8 @@ Where the story's words and the code's names differ, the work goes through
 
 | Information | IO | Description | Required | Provenance |
 |---|---|---|---|---|
-| dev11-inf1 | In | `commit` | yes | dev09 |
-| dev11-inf2 | In | `story.id` | yes | dev01 |
+| dev11-inf1 | In | `commit` | yes | authored |
+| dev11-inf2 | In | `story.id` | yes | authored |
 | dev11-inf3 | Out | `pull_request` | yes | authored |
 
 #### User Requirements

@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+from unlent import unlent
+
 REPO = Path(__file__).resolve().parent.parent
 FIXTURE = Path(__file__).parent / "dotnet_hand_off_fixture"
 ADAPTER = REPO / "adapters" / "dotnet" / "build" / "PlumbSpec.Adapter.dll"
@@ -25,15 +27,12 @@ needs_adapter = pytest.mark.skipif(
     reason="needs the .NET SDK and `dotnet build adapters/dotnet/adapter` to have run")
 
 
-def _environment(told: str | None = None) -> dict:
-    """What a harness is run with: never what a board's window lent this process, which would read as a window open in it."""
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("PLUMB_DOORS_DROP", "DOTNET_STARTUP_HOOKS")}
+def _environment() -> dict:
+    """What a harness is built and run with."""
+    env = dict(os.environ)
     env.update({"DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"})
     if not env.get("DOTNET_ROOT") and shutil.which("dotnet"):
         env["DOTNET_ROOT"] = str(Path(shutil.which("dotnet")).resolve().parent)
-    if told is not None:
-        env["PLUMB_DOORS_DROP"] = told
     return env
 
 
@@ -48,8 +47,8 @@ def harness(tmp_path_factory) -> Path:
 
 
 def _run(harness: Path, mode: str, told: str | None = None) -> dict[str, str]:
-    done = subprocess.run(["dotnet", str(harness), mode], capture_output=True, encoding="utf-8", errors="replace",
-                          env=_environment(told), timeout=120)
+    done = subprocess.run(unlent(["dotnet", str(harness), mode], told or ""), capture_output=True, encoding="utf-8",
+                          errors="replace", env=_environment(), timeout=120)
     assert done.returncode == 0, done.stdout + done.stderr
     return {line.split(" ", 1)[0]: line.split(" ", 1)[1] for line in done.stdout.splitlines()}
 

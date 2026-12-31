@@ -1,6 +1,6 @@
 # dev07-1 · run the suite under observation
 
-**Last updated** 2026-12-30 v17
+**Last updated** 2026-12-30 v18
 
 A sub-flow of [dev07 · run plumb](dev07-run-plumb.md). Entered when plumb is run, carrying the
 configuration, the annotations and the working tree. Exits to `dev07-3 · collect what the run
@@ -16,16 +16,12 @@ flowchart TD
     TRACE[<b>dev07-1-3</b> · trace each citing test]:::process
     PROG[<b>dev07-1-5</b> · say how far the run has got]:::process
     NAME[<b>dev07-1-4</b> · name what each test did]:::process
-    COVQ{plumb coverage asked for?}:::question
-    COV[<b>dev07-1-6</b> · measure the surface the citing tests reached]:::process
 
     OUT([<b>END</b> · a trace and a wiring fact<br/>per citing test]):::good
 
     IN --> MATCH
     MATCH -->|"the runtimes do not match"| REFUSED
-    MATCH -->|"the runtimes match"| VERS --> TRACE --> PROG --> NAME --> COVQ
-    COVQ -->|yes| COV --> OUT
-    COVQ -->|no| OUT
+    MATCH -->|"the runtimes match"| VERS --> TRACE --> PROG --> NAME --> OUT
 
     classDef terminal fill:#eef0ee,stroke:#52514e,color:#0b0b0b;
     classDef process fill:#e9eef5,stroke:#2a78d6,color:#0b0b0b;
@@ -337,44 +333,6 @@ flowchart TD
 
 
 ---
-
-### dev07-1-6 · measure the surface the citing tests reached
-
-> **As a developer deciding where the next test goes I want to see which of the declared surface
-> my citing tests never reached through an entry point, so that the gap is something I can point
-> at.**
-
-#### Information
-
-| Information | IO | Description | Required | Provenance |
-|---|---|---|---|---|
-| dev07-1-6-inf1 | In | `trace` | yes | dev07-1-3 |
-| dev07-1-6-inf2 | In | `trace.sites` | optional | dev07-1-3 |
-| dev07-1-6-inf3 | In | `adapter.entry_points` | optional | authored |
-| dev07-1-6-inf4 | Out | `plumb_coverage` | optional | derived |
-
-#### User Requirements
-  * dev07-1-6-ur1 - what the instrument knew of and did not reach is reported beside what it
-    reached; the unreached part is the measurement
-  * dev07-1-6-ur2 - the figure is the declared surface this run's citing tests drove through an
-    entry point, never the lines a suite executed, and is named so the two are not compared
-  * dev07-1-6-ur3 - the figure is asked for, never on by default, and moves no status
-
-#### System Requirements
-  * dev07-1-6-sr1 - an instrument that cannot enumerate its own sites says the figure could not
-    be measured, as any other question this method could not ask is said
-  * dev07-1-6-sr2 - the figure is kept beside the manifest by the observer that made it and
-    enters neither the manifest nor the board, so no interface widens to carry it
-
-#### Non-Functional Requirements
-  * dev07-1-6-nfr1 - it costs a run nothing it does not already pay: a site's ends are settled
-    before the program starts, and reaching one is already recorded
-
-#### Unknowns
-  * dev07-1-6-u1 - what it costs an instrument that must enumerate its sites by reading source,
-    rather than by keeping what it instrumented, is unmeasured
-
-
 ## Glossary
 
 | Term | Meaning |
@@ -383,6 +341,5 @@ flowchart TD
 | Build declaration | What the build tool itself says its test runtime is. |
 | Definition | The named function, method or module a frame belongs to, whatever the runtime chose to give a frame of its own. |
 | Site | One join the instrument knew of before the run: a call from one named piece of production code to another. |
-| Plumb coverage | How much of the declared surface this run's citing tests reached through an entry point. Not line coverage — a different numerator, a different denominator, and only the citing tests. |
 
 ---

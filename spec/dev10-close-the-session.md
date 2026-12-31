@@ -1,9 +1,9 @@
 # dev10 · close the session
 
-**Last updated** 2026-10-26 v11
+**Last updated** 2026-12-30 v12
 
-A sub-flow of [A developer's workflow](developer-day.md). Entered from `dev09 · commit, naming the
-story`, carrying a commit, a board and — where the project keeps a series — the opening reading. Exits to `dev11 · push and open a pull
+A sub-flow of [A developer's workflow](developer-day.md). Entered from the workflow once the story's
+proof is what it needs and nothing more is to be done on it, carrying a commit, a board and — where the project keeps a series — the opening reading. Exits to `dev11 · push and open a pull
 request`, carrying a cursor the next session opens from.
 
 ```mermaid

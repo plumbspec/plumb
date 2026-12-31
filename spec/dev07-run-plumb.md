@@ -1,9 +1,10 @@
 # dev07 · run plumb — the proving pipeline
 
-**Last updated** 2026-12-29 v20
+**Last updated** 2026-12-30 v21
 
-A sub-flow of [A developer's workflow](developer-day.md). Entered from `dev06 · do the work`,
-carrying the configuration, the annotations and the working tree, and entered again from
+A sub-flow of [A developer's workflow](developer-day.md). Entered from `dev05 · annotate and write the tests`
+(through `dev06-1` where the code needs a name the story's words do not give), carrying the
+configuration, the annotations and the working tree, and entered again from
 `dev08 · update the plumb configuration` once the configuration is corrected. Exits to the
 developer's judgement — is the proof what the story needs? — carrying a board, the manifest and,
 where a series is kept, the run in its history.
