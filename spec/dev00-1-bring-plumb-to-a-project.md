@@ -16,6 +16,7 @@ flowchart TD
     NEXT[<b>dev00-1-3</b> · take the named next step]:::process
     AGENTQ{is an agent doing<br/>the work?}:::question
     AGENT[<b>dev00-1-6</b> · connect an agent to it]:::process
+    SEAM[<b>dev00-1-7</b> · seam between MCP and CLI interfaces]:::process
 
     OUT([<b>END</b> · the project declared, and the next<br/>command named — the developer's workflow begins]):::good
 
@@ -27,7 +28,7 @@ flowchart TD
     GREW([<b>END</b> · the one CLI grew a verb, and the<br/>footprint says what the module writes]):::good
 
     IN --> INST --> DECL --> AGENTQ
-    AGENTQ -->|yes| AGENT --> NEXT
+    AGENTQ -->|yes| AGENT --> SEAM --> NEXT
     AGENTQ -->|no| NEXT
     NEXT --> OUT
     LATER --> WHICHQ
@@ -315,7 +316,7 @@ flowchart TD
   * dev00-1-6-sr7 - each call runs in the folder served, so a path given as an argument is read
     from there; among several roots the first holding `plumb.toml` is served, or the first when
     none holds it, and the result says which and why
-  * dev00-1-6-sr8 - the board the server keeps for `story` is kept per board and published whole:
+  * dev00-1-6-sr8 - the board kept for `story` is kept per board and published whole:
     two boards of one project at once never overwrite each other's, `story` reads the last to
     finish and never part of one, and a board that cannot run leaves no older board to be read as
     the last (`dev07-3-2-sr3`)
@@ -337,7 +338,39 @@ parameters up they call both reliably, read the summary, ask for one story and a
 What bounds such a model is the context the whole loop needs, not the tools: writing a step, gating
 it, building it and proving it does not fit in 8k tokens and does fit in 16k.
 
+### dev00-1-7 · seam between MCP and CLI interfaces
+
+> **As a developer using both MCP and CLI, I want both interfaces to call the same underlying API so that functionality is not duplicated and both interfaces can be extended for AI agent needs.**
+
+#### Information
+
+| Information | IO | Description | Required | Provenance |
+|---|---|---|---|---|
+| dev00-1-7-inf1 | In | `config` | yes | parent |
+| dev00-1-7-inf2 | In | `annotation` | yes | parent |
+| dev00-1-7-inf3 | In | `working_tree` | yes | parent |
+| dev00-1-7-inf4 | Out | `api_interface` | yes | derived |
+| dev00-1-7-inf5 | Out | `mcp_client` | yes | derived |
+| dev00-1-7-inf6 | Out | `cli_client` | yes | derived |
+| dev00-1-7-inf7 | Out | `shared_api` | yes | derived |
+
+#### User Requirements
+  * dev00-1-7-ur1 - a board and one story can be asked for from a shell and through an agent, and the
+    answer does not depend on how it was asked
+
+#### System Requirements
+  * dev00-1-7-sr1 - `plumb board` and the `board` tool derive a board through one use case, and either
+    keeps the board it ran outside the project as the last one
+  * dev00-1-7-sr2 - `plumb story ID` and the `story` tool read the last board kept, run nothing and
+    give the same lines; an id it does not carry is named with the ids it does, and is not a pass
+
+#### Non-Functional Requirements
+  * dev00-1-7-nfr1 - asking about a story costs no second run of the suite
+
+#### Unknowns
+
 ---
+
 
 ## Glossary
 

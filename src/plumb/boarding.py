@@ -51,6 +51,8 @@ class Ask:
     tests: bool = False
     emit_manifest: str | None = None
     series: str | None = None
+    #: Where to keep this run's manifest for a later `story`, unannounced.
+    keep_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -130,6 +132,8 @@ def board(ask: Ask, *, say, chatter=None) -> Boarded:
         if ask.emit_manifest:
             Manifest.write(manifest, Path(ask.emit_manifest))
             say(f"manifest → {ask.emit_manifest}")
+        if ask.keep_at:
+            Manifest.write(manifest, Path(ask.keep_at))
         adapter = config.adapter
 
     # Scope changes the *view* and never a status (`dev07-5-1`), and it is applied where the verdicts are

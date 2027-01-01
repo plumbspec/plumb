@@ -6,10 +6,10 @@ Both eras of it are served from one process, as the protocol's own compatibility
 the current revision is stateless, every request carrying its version in ``_meta``, and the
 earlier revisions open with an ``initialize`` handshake that clients in use still send.
 
-**The tools are the verbs** (`ur2`, `sr3`). ``board`` *is* the run: it is ``plumb board``, called
-in this process, and hands back exactly what the command prints. ``story`` re-derives one story from
-the manifest that board left, through the same command with ``--manifest``, so asking about a story
-costs no second run of the suite (`nfr1`) and is told nothing the board would not say.
+**The tools are the verbs** (`ur2`, `sr3`, `dev00-1-7`). ``board`` *is* the run, asked of
+:mod:`plumb.api` as ``plumb board`` asks it, and hands back the board the command prints. ``story``
+is ``plumb story``: one story of the board that run kept, so asking about it costs no second run of
+the suite (`nfr1`) and is told nothing the board would not say.
 
 **The folder the client has open is served** (`ur5`, `sr6`, `sr7`). A client that declares roots
 is asked for them — in the handshake era by a ``roots/list`` this server sends when a call needs
@@ -31,10 +31,6 @@ what each does.
 
 from __future__ import annotations
 
-import io
-import json
-from pathlib import Path
-
 from plumb import __version__
 from plumb.mcpwire import Tool, stdio
 
@@ -50,91 +46,24 @@ INSTRUCTIONS = (
 # plumb's own tools
 
 
-def _project_root(project: str) -> Path:
-    """The folder a project's boards are kept under, outside it (`dev00-1-1`)."""
-    from plumb.config import Config
-
-    return Config.find(project).root
-
-
-def _cannot(code: int, said: str) -> str:
-    tail = "\n".join(said.strip().splitlines()[-30:])
-    return f"Plumb could not board this project (exit {code}):\n{tail}"
-
-
 def _board(arguments: dict) -> tuple[str, bool]:
-    from plumb import boardtext, runs
-    from plumb.boarding import Ask, CannotBoard, EXIT_CANNOT_BOARD, board
-    from plumb.config import InvalidConfig
+    """Derive a board from the project (`dev00-1-7`)."""
+    from plumb.api import PlumbError, run_board
 
-    project = arguments.get("project", ".")
     try:
-        root = _project_root(project)
-    except InvalidConfig as bad:
-        return f"Plumb could not read the project at {project}: {bad}", True
-    # This board's own file, published whole when it finishes (`dev00-1-6-sr8`): a second board never
-    # begins over this one's, and `story` reads the last to finish.
-    began, kept = runs.kept_name(root), runs.kept_new(root)
-    said = io.StringIO()
-    try:
-        boarded = board(Ask(project=project, scope=arguments.get("scope") or None, emit_manifest=str(kept)),
-                        say=lambda line: said.write(line + "\n"), chatter=said)
-    except CannotBoard as bad:
-        said.write(f"{bad}\n")
-        runs.unkeep_if_unchanged(root, began)
-        return _cannot(EXIT_CANNOT_BOARD, said.getvalue()), True
-    if not kept.is_file():
-        runs.unkeep_if_unchanged(root, began)
-        return _cannot(boarded.exit_code, said.getvalue()), True
-    runs.keep(root, kept)
-    return boardtext.text(boarded.board).rstrip("\n"), False
+        return run_board(project=arguments.get("project", "."), scope=arguments.get("scope")), False
+    except PlumbError as bad:
+        return f"Plumb could not board this project: {bad}", True
 
 
 def _story(arguments: dict) -> tuple[str, bool]:
-    from plumb import runs
-    from plumb.boarding import Ask, CannotBoard, EXIT_CANNOT_BOARD, board
-    from plumb.config import InvalidConfig
+    """One story of the last board, as `plumb story` prints it (`dev00-1-7`)."""
+    from plumb.api import PlumbError, get_story
 
-    project, wanted = arguments.get("project", "."), arguments["id"]
     try:
-        kept = runs.kept(_project_root(project))
-    except InvalidConfig as bad:
-        return f"Plumb could not read the project at {project}: {bad}", True
-    if kept is None:
-        return (f"no board has been run for {project} yet — call `board` first; `story` reads the "
-                "last board and runs nothing"), True
-    said = io.StringIO()
-    try:
-        boarded = board(Ask(project=project, manifests=(str(kept),)), say=lambda line: said.write(line + "\n"))
-    except CannotBoard as bad:
-        said.write(f"{bad}\n")
-        return _cannot(EXIT_CANNOT_BOARD, said.getvalue()), True
-    stories = boarded.board.as_dict()["stories"]
-    story = stories.get(wanted)
-    if story is None:
-        return (f"{wanted} is not on the last board. It carries: "
-                f"{', '.join(sorted(stories)) or 'no stories'}"), True
-    return _render_story(wanted, story), False
-
-
-def _render_story(wanted: str, story: dict) -> str:
-    """One story from the board's JSON, in the board's own words, a line per fact."""
-    achieved = ", ".join(story.get("achieved") or []) or "none"
-    lines = [f"{wanted} — {story.get('label') or story.get('status')} (reached: {achieved})"]
-    for condition in story.get("conditions") or []:
-        lines.append(f"  [{condition['code']}] {condition.get('what', '')}")
-        if condition.get("next_step"):
-            lines.append(f"      next · {condition['next_step']}")
-    evidence = story.get("evidence") or []
-    lines.append(f"evidence — {len(evidence)} citing test(s):")
-    for cited in evidence:
-        through = ", ".join(cited.get("entered_through") or []) or "-"
-        lines.append(f"  {cited.get('result')} · {cited.get('depth')} · {cited.get('grounding')} · "
-                     f"through {through} · {cited.get('test')}"
-                     + (f" · case {cited['case']}" if cited.get("case") else ""))
-    if story.get("mutation"):
-        lines.append(f"mutation — {json.dumps(story['mutation'], ensure_ascii=False)}")
-    return "\n".join(lines)
+        return get_story(project=arguments.get("project", "."), story_id=arguments["id"]), False
+    except PlumbError as bad:
+        return str(bad), True
 
 
 PROJECT = {"type": "string", "description": "omit to board the folder the client has open; give "

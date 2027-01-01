@@ -459,3 +459,37 @@ def test_each_board_the_server_runs_is_kept_whole_and_story_reads_the_last(monke
     assert answers[4]["result"]["isError"] is True
     assert answers[5]["result"]["isError"] is True and "call `board` first" in _text(answers[5]), (
         "story answered from a board older than the one that just failed")
+
+
+@pytest.mark.proves("dev00-1-7", depth="wiring")
+def test_a_story_is_one_answer_from_the_shell_and_from_the_tool(monkeypatch, capsys, tmp_path):
+    """`dev00-1-7-sr1`, `sr2`: a board run from the shell is the one both then read."""
+    root = project(tmp_path, COUNTED)
+    monkeypatch.syspath_prepend(root + "/src")
+    monkeypatch.chdir(root)
+    assert cli.main(["board"]) == 0
+    assert "manifest →" not in capsys.readouterr().err, "keeping a board is not announced"
+
+    assert cli.main(["story", "APP-1"]) == 0
+    printed = capsys.readouterr().out
+    assert printed.startswith("APP-1") and "test_one" in printed
+
+    answers = _serve(monkeypatch, _request(1, "tools/call", {"name": "story",
+                                                             "arguments": {"id": "APP-1", "project": root}}))
+    assert _text(answers[1]).rstrip() == printed.rstrip()
+    assert (Path(root) / "ran.txt").read_text() == "x", "reading a story ran nothing"
+
+
+@pytest.mark.proves("dev00-1-7", depth="wiring")
+def test_a_story_that_cannot_be_answered_says_why(monkeypatch, capsys, tmp_path):
+    """`dev00-1-7-sr2`: no board yet is exit 2, as a board that cannot run is; an unknown id is 1."""
+    root = project(tmp_path, COUNTED)
+    monkeypatch.syspath_prepend(root + "/src")
+    monkeypatch.chdir(root)
+    assert cli.main(["story", "APP-1"]) == 2
+    assert "plumb board" in capsys.readouterr().err
+    assert cli.main(["board"]) == 0
+    capsys.readouterr()
+    assert cli.main(["story", "APP-9"]) == 1
+    said = capsys.readouterr()
+    assert "APP-1" in said.err and not said.out

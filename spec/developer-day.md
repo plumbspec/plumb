@@ -98,7 +98,8 @@ flowchart TD
 
 | Information | IO | Description | Required | Provenance |
 |---|---|---|---|---|
-| dev00-1-inf1 | Out | `config` | yes | derived |
+| dev00-1-inf1 | In | `annotation` | yes | parent |
+| dev00-1-inf2 | Out | `config` | yes | derived |
 
 #### User Requirements
 

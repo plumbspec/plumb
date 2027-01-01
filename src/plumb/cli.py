@@ -20,8 +20,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from plumb import __version__, boardtext
-from plumb.boarding import (Ask, CannotBoard, EXIT_CANNOT_BOARD, EXIT_NOTHING_OBSERVED, EXIT_OK,
-                            board)
+from plumb.api import board_and_keep
+from plumb.boarding import (Ask, CannotBoard, EXIT_CANNOT_BOARD, EXIT_NOTHING_OBSERVED, EXIT_OK)
 
 #: Said once, because three commands offer the same flag and three wordings would drift.
 ENROLMENT_HELP = "enrolment file (default: ~/.config/plumb/enrolment.json)"
@@ -514,7 +514,7 @@ def _board(args) -> int:
     try:
         # The runner writes its own progress to stdout, which would corrupt the neutral format on the way to
         # a consumer (`dev07-5-3`). Its chatter goes to stderr; stdout carries only the board.
-        boarded = board(ask, say=say, chatter=sys.stderr)
+        boarded = board_and_keep(ask, say=say, chatter=sys.stderr)
     except CannotBoard as bad:
         print(f"{bad}", file=sys.stderr)
         return EXIT_CANNOT_BOARD
@@ -532,6 +532,21 @@ def _board(args) -> int:
         print(said, file=sys.stderr)
     print(boardtext.text(boarded.board, survivors=getattr(args, "survivors", False)), end="")
     return boarded.exit_code
+
+
+def cmd_story(args) -> int:
+    """``dev00-1-7`` — one story of the last board, running nothing."""
+    from plumb.api import PlumbError, StoryNotFound, get_story
+
+    try:
+        print(get_story(project=args.project, story_id=args.id))
+    except StoryNotFound as missing:
+        print(f"plumb: {missing}", file=sys.stderr)
+        return 1
+    except PlumbError as bad:
+        print(f"plumb: {bad}", file=sys.stderr)
+        return EXIT_CANNOT_BOARD
+    return EXIT_OK
 
 
 def _channel() -> str:
@@ -613,6 +628,13 @@ def build_parser() -> argparse.ArgumentParser:
              "reports and never fails the board")
     board.add_argument("--enrolment", help=ENROLMENT_HELP)
     board.set_defaults(func=cmd_board)
+
+    story = groups.add_parser(
+        "story", help="one story from the last board: its conditions and citing tests; runs nothing")
+    story.add_argument("id", help="the story id, as the board prints it")
+    story.add_argument("--project", metavar="DIR", default=".",
+                       help="project directory (default: .)")
+    story.set_defaults(func=cmd_story)
 
     init = groups.add_parser("init", help="set a project up for plumb board")
     init.add_argument("--project", metavar="DIR", default=".",

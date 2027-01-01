@@ -2,6 +2,12 @@
 
 What each release gives you, and what to change to take it.
 
+## Unreleased — `plumb story` reads one story from the last board
+
+`plumb story ORD-2` prints what the agent's `story` tool prints: the status, each condition with its
+next step, and each citing test. It runs nothing. Every `plumb board` that runs tests now keeps its
+manifest in your user cache for it, where only a board run through the `board` tool was kept before.
+
 ## Unreleased — the JVM and .NET take a request another thread or process served as the test's
 
 The same rule, on the other two adapters. A door a test's work enters on another thread reads `grounded` and is named in

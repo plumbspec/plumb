@@ -15,6 +15,7 @@ knowing which ones cancel each other out.
     plumb --version
     plumb board      [--json] [--manifest FILE] [--emit-manifest FILE] [--mutation] [--survivors] [--tests] [--cited] [--scope NS] [--project DIR]
                      [--series FILE [--push] [--enrolment FILE]]
+    plumb story      ID [--project DIR]
     plumb init       [--project DIR]
     plumb footprint  [--project DIR]
     plumb session    [--project DIR] {start|wrap-up}
@@ -387,6 +388,16 @@ the tests are not.
     plumb board --manifest run.json --json        # instant, repeatable
 
 ---
+
+## `plumb story`
+
+    plumb story ORD-2
+
+One story from the last board: its status, each condition with its next step, and each citing test.
+It runs nothing. Every `plumb board` that runs tests keeps its manifest in your user cache, and this
+reads the last one, so a `plumb board -- -k orders` leaves the last board holding only what that run
+saw. A board read with `--manifest` is not kept. It exits `1` for a story the board does not carry,
+and `2` when no board has been run.
 
 ## `plumb init`
 

@@ -52,8 +52,9 @@ the Python Plumb already runs on.
 it takes exactly as long as your suite, because it is your suite. Its answer is what `plumb board`
 prints, derived by the same code, so you and the agent are never told different things.
 
-**`story` runs nothing.** It reads the board `board` last produced for that project, so asking
-about one story costs no second run. Ask before any board and it says to run one first.
+**`story` runs nothing.** It reads the board last run for that project, by the `board` tool or by
+`plumb board`, so asking about one story costs no second run. Ask before any board and it says to
+run one first. From a shell it is `plumb story ID`, with the same lines.
 
 A call that cannot run — a `plumb.toml` that does not parse, a project that is not there — comes
 back as a result naming why and what to change, which a model can act on, rather than as a protocol
